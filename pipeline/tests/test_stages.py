@@ -13,7 +13,7 @@ from fortmap.level import dominant_angle, find_floor, level
 from fortmap.mapfile import build_map
 from fortmap.navgraph import MAX_NODES, build_layout
 from fortmap.server_rules import MapData, segments_cross
-from fortmap.sfm import SfmError, drop_wild_frames, path_breaks, require_sound
+from fortmap.sfm import SfmError, drop_strays, drop_wild_frames, path_breaks, require_sound
 from fortmap.validate import MapInvalid, require_valid, validate_map
 from fortmap.walkers import walk
 
@@ -140,6 +140,27 @@ def test_a_few_wildly_placed_frames_are_dropped() -> None:
     assert len(cleaned.obs_frame) == len(cleaned.obs_point) == len(cleaned.obs_keypoint) == len(spiked.obs_frame) - 200
     assert path_breaks(cleaned) == []
     require_sound(cleaned)
+
+
+def test_frames_either_side_of_a_lurch_are_left_out() -> None:
+    """Four frames placed too far along the walk, the first of them several
+    steps from the frame before it, then sliding back. No frame is far from
+    its neighbours on both sides, and they all share plenty of points, so
+    only the one impossible step shows it."""
+    sfm, _, _ = synthetic.room_model()
+    n = len(sfm.registered)
+    sfm.obs_point = np.tile(np.arange(40), n)                               # every frame sees the same forty points:
+    sfm.obs_frame = np.repeat(np.arange(n), 40)                             # plenty, and all shared with the next frame
+    sfm.obs_keypoint = np.zeros(40 * n, np.int64)
+    assert drop_strays(sfm)[1] == []
+    step = sfm.centres[1] - sfm.centres[0]                                  # one ordinary step along the walk
+    lurched = copy.deepcopy(sfm)
+    for frame, steps in ((8, 6.0), (9, 6.0), (10, 4.0), (11, 1.5)):
+        lurched.centres[frame] += steps * step
+    cleaned, strays = drop_strays(lurched)
+    assert strays == list(range(1, 15))                                     # two seconds either side of the lurch
+    assert not cleaned.registered[1:15].any() and cleaned.registered[15:].all() and cleaned.registered[0]
+    assert not np.isin(cleaned.obs_frame, strays).any()
 
 
 # ------------------------------------------------- floor plan, graph, map

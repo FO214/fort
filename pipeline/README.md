@@ -194,7 +194,89 @@ minutes each on four cores). The reconstruction is cached under
 
 ## Measured results
 
-@@RESULTS@@
+Measured on a 4-core CPU with 15 GB of memory and no GPU, on the synthetic
+scans only. Each column is one scan built from scratch with
+`python -m fortmap.run`; the numbers are what `python -m tools.evaluate`
+prints. The machine was shared with other jobs while these were built, so
+the times are on the high side: an earlier 272-frame house scan took 211 s
+in all on the idle machine (features 12 s, matching 74 s, structure from
+motion 121 s).
+
+| | house | office | house (mp4 clips) |
+|---|---|---|---|
+| Frames placed / used | 291 / 306 | 266 / 323 | 278 / 306 |
+| Time: scan (s) | 0.9 | 2.2 | 12.0 |
+| Time: features (s) | 13.7 | 21.4 | 16.4 |
+| Time: matching (s) | 154.1 | 184.8 | 185.9 |
+| Time: sfm (s) | 186.0 | 205.1 | 194.8 |
+| Time: level (s) | 0.2 | 0.2 | 0.2 |
+| Time: floorplan (s) | 2.9 | 2.4 | 2.8 |
+| Time: graph (s) | 0.6 | 1.3 | 0.6 |
+| Time: locdb (s) | 1.0 | 0.8 | 0.9 |
+| Time: validate (s) | 0.2 | 0.3 | 0.1 |
+| Time: preview (s) | 0.1 | 0.1 | 0.1 |
+| Time: total (s) | 359 | 418 | 414 |
+| Camera path error, median / 95th pct (m) | 0.002 / 0.004 | 0.006 / 0.012 | 0.002 / 0.003 |
+| Scale error | 0.04 % | 0.10 % | 0.04 % |
+| Mirrored? | no | no | no |
+| True wall length with a generated wall within 0.25 m | 86.9 % | 90.1 % | 83.7 % |
+| Generated wall length near a true wall or furniture | 98.1 % | 78.8 % | 94.4 % |
+| Generated wall length near a true wall only | 80.8 % | 78.2 % | 75.6 % |
+| Doors found / true doors (false doors) | 5 / 5 (0) | 6 / 6 (1) | 5 / 5 (1) |
+| Room-to-room routes arriving, through a door, through no wall | 20 / 20, 20, 20 | 30 / 30, 30, 30 | 20 / 20, 20, 20 |
+| Map: area (m2), walls, nodes, spawn points | 89.9, 87, 27, 18 | 113.8, 95, 59, 23 | 86.4, 83, 26, 17 |
+| loc.npz size (MB) | 17.1 | 14.9 | 16.1 |
+| Localisation: answered | 79 / 80 | 63 / 80 | n/a |
+| Localisation: position error, median / 95th pct (m) | 0.003 / 0.009 | 0.008 / 0.063 | n/a |
+| Localisation: heading error, median / 95th pct (deg) | 0.03 / 0.12 | 0.07 / 1.10 | n/a |
+| Localisation: time per frame, median / 95th pct (ms) | 147 / 175 | 158 / 191 | n/a |
+| Localisation: errors within sigma_m / within 2 sigma_m | 100% / 100% | 89% / 97% | n/a |
+| Localisation without fov or gravity: answered, median (m) | 80 / 80, 0.004 | 65 / 80, 0.010 | n/a |
+| Frames of the other building refused | 80 / 80 | 80 / 80 | n/a |
+
+Against what was asked for:
+
+* **Camera path** (asked: median within about 0.15 m): 2 mm in the house,
+  6 mm in the office, after a rotation and shift only, so the map's own
+  scale error is included.
+* **Scale from phone height** (asked: within about 6 percent): 0.04 to 0.10
+  percent. The synthetic floor is heavily textured; a bare floor falls back
+  to the foot of the walls, which the unit tests cover but no full build.
+* **Not mirrored**: fitting the camera path to the truth works, fitting its
+  mirror image is metres out, and headings turn the right way.
+* **Walls** (asked: most true wall has a generated wall within about 0.25 m,
+  and most generated wall is near a true wall): 84 to 90 percent of true
+  wall length is covered. What is missed is mostly corners and room ends
+  nobody looked into, which the map cuts off. In the house 98 percent of
+  generated wall runs along a true wall or round furniture; in the office
+  79 percent, the rest being the edge of what was seen, drawn across the
+  unvisited ends of long rooms where no wall stands.
+* **Routes**: from every room to every other, steered by the server's own
+  code, all arrive, all pass through a real doorway, none through a wall.
+* **Localisation in the house** (asked: about 90 percent answered, median
+  about 0.15 m and 3 degrees, 95th percentile about 0.5 m): 79 of 80
+  answered, 3 mm median, 9 mm at the 95th percentile, 0.03 degrees.
+* **Localisation in the office**: accurate (8 mm median, 6 cm at the 95th
+  percentile, 0.07 degrees) but only 63 of 80 answered, **79 percent, short
+  of the 90 asked for**. The cause is in the map, not the localiser: 57 of
+  the 323 office frames are left out of the map on purpose because the
+  reconstruction is not tied together firmly where they are (see "Known
+  limits"), and a phone standing in those parts of the building is now told
+  "not sure" rather than given a position. Before those frames were left
+  out, 71 of 80 were answered but six of the answers were 0.4 to 2.6 m
+  wrong and stated with confidence (95th percentile 0.67 m).
+* **Time per frame** (asked: under 400 ms): about 150 ms.
+* **Frames of the other building** (asked: refused at least 95 percent of
+  the time): all 80 refused, both ways round.
+* **mp4 clips**: the clip form of the house scan gives the same map quality
+  as the frames form.
+* **Run-to-run variation.** COLMAP's mapper is not bit-for-bit repeatable
+  here, so two from-scratch builds of the same scan can differ in which
+  few frames end up weakly tied and are left out. The house has been
+  steady across builds; the office is where it shows.
+
+`data/<building>/out/compare.png` (from `python -m tools.compare`) draws
+each map over the true walls; `preview.png` is the map on its own.
 
 ## What has not been verified
 
@@ -242,6 +324,12 @@ minutes each on four cores). The reconstruction is cached under
   office scan, seven frames were placed up to 1.3 m and 25 degrees out
   while every other frame was within centimetres, and a phone standing
   there was told with confidence that it was a metre from where it stood.
+  A lurch counts as a cut too: one step of the camera more than three times
+  its usual step. That came from another build of the office, where four
+  frames walking straight at the far wall of a long room were placed up to
+  1.2 m too far along although they shared plenty of points with their
+  neighbours; held-out frames looking the same way were then answered 0.4
+  to 2.6 m wrong.
   The price is that the map and the positioning database are thinner near
   a cut: a room may be mapped only as far as the remaining frames saw, and
   a phone looking into it may get no answer. No answer is the better

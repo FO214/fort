@@ -10,7 +10,8 @@ A scan arrives in one of two layouts (docs/protocols.md, section 2):
 * Frames: a `frames/` folder of JPEGs plus `frames.json` giving each frame's
   time, gravity and step count. This is what the tests use.
 
-* A capture: a single `capture.zip` exported from a LiDAR scanning app.
+* A capture: a single zip exported from a LiDAR scanning app, named
+  `capture.zip` unless `scan.json` says otherwise (`"capture": {"file": ...}`).
   `importers.py` unpacks it into the frames layout, with the camera position
   the app tracked for each frame.
 
@@ -206,6 +207,19 @@ def _load_clips_layout(scan_dir: Path, meta: dict, work_dir: Path, images_dir: P
     return frames, fov, width, height
 
 
+def _capture_file(scan_dir: Path, meta: dict) -> Path:
+    """The capture archive a scan names (`scan.json` "capture": {"file"}),
+    or `capture.zip`. The name must be a plain file name: the archive lives
+    in the scan folder and nowhere else."""
+    capture = meta.get("capture")
+    name = capture.get("file") if isinstance(capture, dict) else None
+    if name is None:
+        name = CAPTURE_NAME
+    if not isinstance(name, str) or not name or name.startswith(".") or "/" in name or "\\" in name:
+        raise ScanError(f"scan.json names an unusable capture file: {name!r}")
+    return scan_dir / name
+
+
 def load_scan(scan_dir: Path, work_dir: Path, max_frames: int = 340, max_side: int = 960, fps: float = 3.0) -> Scan:
     """Read a scan folder and write the chosen frames to `work_dir/images/`."""
     scan_dir = Path(scan_dir)
@@ -222,9 +236,10 @@ def load_scan(scan_dir: Path, work_dir: Path, max_frames: int = 340, max_side: i
     else:
         frames_dir = scan_dir
         if not (scan_dir / "frames.json").is_file():
-            if not (scan_dir / CAPTURE_NAME).is_file():
-                raise ScanError(f"the scan has neither clips listed in scan.json nor a frames.json nor a {CAPTURE_NAME}")
-            frames_dir = import_capture(scan_dir / CAPTURE_NAME, work_dir, max_frames, max_side, fps)
+            capture = _capture_file(scan_dir, meta)
+            if not capture.is_file():
+                raise ScanError(f"the scan has neither clips listed in scan.json nor a frames.json nor a {capture.name}")
+            frames_dir = import_capture(capture, work_dir, max_frames, max_side, fps)
         frames, fov, width, height = _load_frames_layout(frames_dir, images_dir, max_frames, max_side)
         layout = json.loads((frames_dir / "frames.json").read_text())
     if len(frames) < 10:

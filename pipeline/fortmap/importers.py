@@ -62,7 +62,8 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class Limits:
-    """What a capture.zip may contain before it is refused."""
+    """What a capture.zip may be and contain before it is refused."""
+    max_zip_bytes: int = 2 * 1024 ** 3            # the archive itself, as uploaded
     max_entries: int = 200_000                    # entries of any kind listed in the zip
     max_files: int = 20_000                       # pictures and JSON files unpacked
     max_file_bytes: int = 64 * 1024 * 1024
@@ -90,6 +91,8 @@ def safe_extract(zip_path: Path, dest: Path, limits: Limits = Limits()) -> None:
     """Unpack the pictures and JSON files of a capture into `dest`."""
     dest = Path(dest)
     try:
+        if Path(zip_path).stat().st_size > limits.max_zip_bytes:
+            raise ScanError(f"capture.zip is larger than {limits.max_zip_bytes / 2 ** 30:g} GB")
         with zipfile.ZipFile(zip_path) as archive:
             entries = archive.infolist()
             if len(entries) > limits.max_entries:

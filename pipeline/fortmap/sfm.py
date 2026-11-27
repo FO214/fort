@@ -101,6 +101,7 @@ def path_breaks(result: SfmResult, factor: float = 6.0) -> list[int]:
 MIN_FRAME_OBSERVATIONS = 30    # a frame holding on to the model by fewer points than this is not trusted
 CUT_SHARED = 20                # two frames in a row sharing fewer points than this are not tied to each other
 CUT_TRIM_FRAMES = 7            # frames left out either side of such a place: a little over two seconds of the walk
+LURCH_FACTOR = 3.0             # one step this many times the usual step is no step a walker took: also a cut
 
 
 def _without(result: SfmResult, stray: np.ndarray) -> SfmResult:
@@ -162,13 +163,29 @@ def _beside_cuts(result: SfmResult) -> np.ndarray:
     phone later standing there was told, with confidence, that it was a
     metre from where it stood.
 
+    A cut also shows as a lurch: one step several times longer than a
+    walker's, between frames a third of a second apart. Measured on another
+    generated office: walking straight at the far wall of a long room, four
+    frames in a row were placed up to 1.2 m too far along (the first of
+    them 3.8 usual steps from the frame before, the only step over twice
+    the usual in three scans), sliding back into place over the next
+    second; the two frames either side of the lurch shared plenty of
+    points, so only the step gives it away.
+
     Nothing inside the model says which side of a cut hangs, or how far in
     the damage goes. So a little over two seconds of frames either side is
     left out. That costs some coverage near the cut (walls there may be
     less complete) and buys not being confidently wrong there."""
     stray = np.zeros(len(result.registered), bool)
     order, shared = shared_with_next(result)
-    for k in np.flatnonzero(shared < CUT_SHARED):
+    cuts = set(np.flatnonzero(shared < CUT_SHARED).tolist())
+    if len(order) >= 8:
+        gap = np.diff(order)
+        step = np.linalg.norm(np.diff(result.centres[order], axis=0), axis=1) / gap
+        if (gap <= 2).any():
+            usual = float(np.percentile(step[gap <= 2], 75))
+            cuts |= set(np.flatnonzero((gap <= 2) & (step > LURCH_FACTOR * max(usual, 1e-12))).tolist())
+    for k in sorted(cuts):
         stray[order[max(0, k + 1 - CUT_TRIM_FRAMES):k + 1 + CUT_TRIM_FRAMES]] = True
     return stray
 
