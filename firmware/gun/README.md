@@ -1,92 +1,183 @@
 # Gun firmware (ESP32-S3 Super Mini)
 
-## Wiring (no solder: jumper pins pushed into the holes and taped)
+## What it does
 
-| Button  | One leg  | Diagonal leg |
-|---------|----------|--------------|
-| Trigger | hole 4   | hole G (GND) |
-| Reload  | hole 9   | hole 13 (firmware holds it low as a second GND) |
+The board sits inside the blaster. It is powered from the phone's USB-C port
+and talks to the app over Bluetooth Low Energy. There is no Wi-Fi and no
+server in this.
 
-Pins can be overridden in `include/config.h` (see `config.example.h`).
+- Two magnetic (Hall) switches tell it when the trigger is pulled and when
+  the magazine is slapped up (reload).
+- It sends each change to the phone at once, as an 8-byte packet.
+- The app can pulse an LED and a rumble motor. Both are optional.
+- With no phone connected, the LED shows the sensors directly, so the magnets
+  can be checked without the app.
+
+The wire contract is `docs/protocols.md`, section 1. This firmware follows it.
+
+## Wiring
+
+Each sensor has three legs.
+
+| Part | Leg | Goes to |
+|---|---|---|
+| Trigger sensor | VCC | 3V3 |
+| | GND | GND |
+| | OUT | GPIO 4 |
+| Magazine sensor | VCC | 3V3 |
+| | GND | GND |
+| | OUT | GPIO 5 |
+| LED (optional) | | GPIO 6, then a 330 Ω resistor, then the LED, then GND |
+| Rumble motor (optional) | | GPIO 7 drives a transistor. The transistor switches the motor |
+
+- Use Hall switches that run on 3.3 V, work with either pole of the magnet,
+  and pull their output low when the magnet is near. The DRV5033 is one.
+- Which leg is which depends on the part. On the DRV5033 with three legs,
+  hold it with the printed face towards you and the legs down. The legs are
+  then VCC, GND, OUT from left to right. Check the datasheet of the part you
+  have.
+- The pull-ups are internal. The firmware switches on the board's own pull-up
+  on GPIO 4 and GPIO 5. The 10 kΩ resistors in the schematic are not needed.
+  They do no harm if fitted.
+- Put a 100 nF capacitor across each sensor's supply, from VCC to GND, close
+  to the sensor.
+- The LED is lit when GPIO 6 is high.
+- The motor is on when GPIO 7 is high. Do not connect a motor straight to the
+  pin. If the transistor is a MOSFET, add 10 kΩ from its gate to GND, so the
+  motor stays off while the board starts.
+
+Pins and a few other settings can be changed in `include/config.h`. Copy
+`include/config.example.h` to start. The firmware builds without it.
 
 ## Flash
 
-Every gun gets the same build; nothing network-specific is compiled in.
+Every gun gets the same build.
 
 ```sh
 python3 -m venv ~/pio && ~/pio/bin/pip install platformio      # once
-~/pio/bin/pio run -t upload                                    # board plugged in by USB
+cd firmware/gun
+~/pio/bin/pio run -t upload                                    # board plugged into the computer by USB
 ~/pio/bin/pio device monitor                                   # see what it is doing
 ```
 
+The first build downloads the compiler and the Bluetooth library
+(NimBLE-Arduino), so it needs the internet.
+
 If upload can't find the board: hold BOOT, plug in, release, retry.
-`platformio.ini` also has an `esp32-c3` env for C3 boards.
+For an ESP32-C3 board use `~/pio/bin/pio run -e esp32-c3 -t upload`.
 
-## Set up Wi-Fi (once per network, no reflash)
+## Test without the app
 
-1. Power the gun **with reload held down** (a new gun opens setup by itself).
-2. On any phone, join the Wi-Fi network `LOONIE-gun-xxxxxx`. The setup page
-   opens; if not, browse to `192.168.4.1`.
-3. Tap **Configure WiFi**, pick the network the game will run on, type its
-   password, and save. Leave **Game server** blank.
-4. The gun restarts, joins that network and finds the server by itself.
+### 1. The sensor test (needs only power)
 
-The gun remembers the network through power cycles. To move to another
-hotspot, repeat with reload held.
+Plug the board into any USB power: a charger, a computer, or the phone.
 
-Don't use the hotspot phone itself for step 2: an iPhone turns its hotspot
-off while it is joined to another Wi-Fi network.
+1. The LED gives a short dim flash every two seconds. The board is running
+   and waiting for a phone.
+2. Pull the trigger. The LED is bright for as long as the trigger is held.
+3. Slap the magazine up. The LED is bright for as long as the magazine is up.
 
-## Finding the server
+If the LED does not go bright, the magnet does not reach the sensor, or the
+sensor is wired wrongly. If it is bright all the time, a sensor output is
+stuck low. If it works with one face of the magnet and not the other, the
+sensor is not the either-pole kind.
 
-The gun broadcasts `LOONIE?` on UDP 8001 and the backend replies with its
-WebSocket port, so whichever laptop runs the backend on that network is found
-automatically. If the server can't be reached for 15 s, the gun looks again
-(say the host laptop changed).
+This test stops while a phone is connected.
 
-If broadcast doesn't get through (some routers and guest networks block it),
-type the server into **Game server** on the setup page, as `192.168.1.50` or
-`192.168.1.50:8000`. A typed server is used as-is with no searching. Clear the
-field to go back to automatic.
+### 2. A Bluetooth scanner app
 
-On macOS the firewall may ask to allow incoming connections for Python the
-first time the backend starts. Allow it, or guns won't find the server.
+Use a general scanner such as nRF Connect or LightBlue.
 
-## Wi-Fi notes
+1. Scan. The gun shows as `FortIRL-XXXX`. XXXX is the last two bytes of the
+   board's Bluetooth address. It advertises the service
+   `7e1a0001-5c0f-4b6e-9a3d-f0271b1c0de0`.
+2. Connect. The LED goes dim and steady.
+3. Under Device Information the model number reads `FortIRL blaster` and the
+   firmware revision reads `2.0.0`.
+4. In the gun service, find the characteristic
+   `7e1a0002-5c0f-4b6e-9a3d-f0271b1c0de0` and subscribe to it. One packet
+   arrives at once. It reports the state as it is.
+5. Pull the trigger. A packet arrives when you pull and another when you let
+   go. The magazine does the same.
 
-2.4 GHz only, no login pages (eduroam and captive-portal guest Wi-Fi don't work).
+The 8 bytes of a packet:
 
-iPhone hotspot: turn on Maximise Compatibility, and keep the Personal Hotspot
-screen open while the gun joins (the iPhone only advertises itself there).
-Once joined it stays joined.
+| Byte | Meaning |
+|---|---|
+| 0 | Protocol version. Always `01` |
+| 1 | State now. `01` trigger pulled, `02` magazine up, `03` both, `00` neither |
+| 2 | What changed to cause this packet, with the same bits. `00` for the report sent on subscribe |
+| 3 | Packet number. Counts up by one and goes from `FF` back to `00` |
+| 4 to 7 | Milliseconds since the gun was powered, lowest byte first |
 
-The Mac may take only IPv6 on an iPhone hotspot. Give it a manual IPv4
-address for that network, or guns and phones can't reach it:
+Example: `01 01 01 05 10 27 00 00` is packet number 5. The trigger was
+pulled, 10 000 ms after power-on.
+
+A change is sent the moment it happens. The input is then ignored for 25 ms.
+If the change did not last that long, a second packet follows that puts the
+state right.
+
+To try the outputs, write two bytes to the characteristic
+`7e1a0003-5c0f-4b6e-9a3d-f0271b1c0de0`:
+
+| Write | What happens |
+|---|---|
+| `01 14` | LED and motor on for 200 ms. The second byte is the length in units of 10 ms |
+| `02 0A` | Debounce time set to 10 ms until power-off. Allowed: 5 to 100 ms |
+| `03 00` | Identify. The LED blinks fast for two seconds |
+
+## What the LED shows
+
+| LED | Meaning |
+|---|---|
+| Short dim flash every two seconds | Waiting for a phone |
+| Bright while a magnet is at a sensor | Sensor test. Only while no phone is connected |
+| Dim and steady | A phone is connected |
+| Bright for a moment | The app sent a pulse |
+| Bright, blinking fast for two seconds | The app sent identify |
+| Dark all the time | No power, or the LED is the wrong way round |
+
+The status light is dim on purpose, so a pulse shows against it.
+`LED_STATUS_BRIGHTNESS` in `config.h` changes how dim.
+
+## The serial log
+
+`pio device monitor` shows short lines:
+
+- `status: waiting for a phone as FortIRL-3FA2`, every five seconds.
+- `ble: connected to ...` and `ble: disconnected (reason ...), advertising again`.
+- `status: connected, interval 15.00 ms`, every five seconds. The interval is
+  how often the phone and the gun exchange data. Shorter means less delay
+  between the trigger and the shot. The gun asks for 7.5 to 15 ms. If the
+  phone gives more, the gun asks again for exactly 15 ms.
+- `event 12: trigger pulled, magazine down`, for every packet.
+- `command: pulse 200 ms`, for every command.
+
+## Pairing
+
+There is nothing to set up on the gun. The app scans for the gun service,
+connects, and binds to the gun whose trigger is pulled.
+
+## Host tests
+
+The debounce, the packets, the commands and the LED timing are in
+`include/gun_core.h`. That file needs no board. Its tests run on a computer
+with `g++`. PlatformIO is not needed.
 
 ```sh
-sudo networksetup -setmanual Wi-Fi 172.20.10.14 255.255.255.240 172.20.10.1
+sh firmware/gun/test/run_host_tests.sh
 ```
 
-Use .14, the last address in the range. The iPhone hands out addresses from
-.2 upwards, so a low manual address (we used .5) gets given to the next
-device that joins (for us, a gun); macOS then drops it as "address in use"
-and nothing can reach the Mac.
+It prints one line per test and a total. It exits with an error if a test
+fails.
 
-## Pair
+## Files
 
-Lobby → "Pair gun" → pull the trigger within 10 s.
-
-## A button does nothing
-
-Watch the log while pressing it (`~/pio/bin/pio device monitor`). A working
-press prints `trigger down` / `reload down`. If nothing prints, flash the
-wiring check, which reports every exposed pin that gets pulled to ground:
-
-```sh
-PLATFORMIO_BUILD_FLAGS=-DPIN_PROBE ~/pio/bin/pio run -t upload
-```
-
-Press the button and look for `probe: pin N LOW`. No line at all means the
-circuit isn't closing (usually a jumper that lost contact, or two button legs
-on the same side, which are always connected). A different pin means it is
-wired to the wrong hole. Flash the normal build again afterwards.
+| File | What it holds |
+|---|---|
+| `include/gun_core.h` | Every decision that needs no hardware |
+| `src/main.cpp` | Pins and Bluetooth, joined to the core |
+| `include/config.example.h` | The settings that can be changed |
+| `test/host/test_core.cpp` | The host tests |
+| `test/run_host_tests.sh` | Builds and runs them |
+| `platformio.ini` | The build: `esp32-s3` by default, `esp32-c3` as well |
