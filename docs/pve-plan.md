@@ -1,5 +1,11 @@
 # LOONIE PvE — co-op zombie extraction (build spec for a fresh repo)
 
+> **This is the original build spec, kept as written.** Version 2 changed two
+> things it describes: the blaster now talks Bluetooth to its player's phone
+> (no `/device` socket, no `pair_gun`), and a squad can play on a map made
+> from a scan, positioned by the camera instead of GPS. What is true today
+> is in [protocols.md](protocols.md) and the READMEs.
+
 ## Context
 
 The PvP laser-tag game in `FO214/loonie` is being scrapped. The new game is a **1–4 player co-op
