@@ -41,7 +41,11 @@ export interface Clip {
   log: ClipLog;
 }
 
-export interface RecorderState { recording: boolean; elapsedS: number; clips: number; steps: number; turningFast: boolean }
+export interface RecorderState {
+  recording: boolean; elapsedS: number; clips: number; steps: number; turningFast: boolean;
+  /** Recording stopped by itself (the camera refused to carry on). The clips filmed before that are kept. */
+  stoppedEarly?: boolean;
+}
 
 /**
  * One scan in progress. `onChange` is called a few times a second with what
@@ -62,6 +66,8 @@ export class ScanRecorder {
   private lastAlphaT = 0;
   private turnRate = 0;
   private webRecorder: MediaRecorder | null = null;
+  /** The camera stopped recording by itself, part-way through. */
+  private gaveUp = false;
 
   constructor(private camera: () => CameraView | null, private onChange: (s: RecorderState) => void) {}
 
@@ -70,6 +76,7 @@ export class ScanRecorder {
   start(): void {
     if (this.wanted) return;
     this.wanted = true;
+    this.gaveUp = false;
     this.clips = [];
     this.steps = 0;
     this.startedAt = clock();
@@ -110,22 +117,37 @@ export class ScanRecorder {
       const began = this.clipStartedAt;
       const left = MAX_SCAN_S - (began - this.startedAt);
       if (left <= 1) { this.wanted = false; break; }
-      const media = Platform.OS === 'web' ? await this.recordWeb(Math.min(CLIP_S, left)) : await this.recordNative(Math.min(CLIP_S, left));
+      let media: { uri?: string; blob?: Blob } | null = null;
+      try {
+        media = Platform.OS === 'web' ? await this.recordWeb(Math.min(CLIP_S, left)) : await this.recordNative(Math.min(CLIP_S, left));
+      } catch {
+        media = null;                                    // whatever went wrong inside the camera, it is "would not record"
+      }
       const durationS = clock() - began;
       // A clip of a fraction of a second (Finish pressed just as a new one began) has nothing in it.
       if (media && durationS > 0.5) this.clips.push({ ...media, durationS, log: { ...webHints(), samples: this.samples } });
-      else if (!media && this.wanted) { this.wanted = false; break; }      // the camera would not record: stop rather than spin
+      // The camera would not record: stop rather than spin. What was filmed before is kept, and the screen says so.
+      else if (!media && this.wanted) { this.wanted = false; this.gaveUp = true; break; }
     }
     this.report();
   }
 
+  /**
+   * One clip on a phone. A camera that has only just finished writing the
+   * last clip can refuse to start the next for a moment, so a refusal that
+   * comes back at once is tried again a couple of times before it counts.
+   */
   private async recordNative(maxS: number): Promise<{ uri: string } | null> {
-    try {
-      const r = await this.camera()?.recordAsync({ maxDuration: Math.round(maxS) });
-      return r?.uri ? { uri: r.uri } : null;
-    } catch {
-      return null;
+    for (let attempt = 0; attempt < 3 && this.wanted; attempt++) {
+      const asked = clock();
+      try {
+        const r = await this.camera()?.recordAsync({ maxDuration: Math.round(maxS) });
+        if (r?.uri) return { uri: r.uri };
+      } catch { /* refused: see below */ }
+      if (clock() - asked > 1) return null;              // it ran for a while and then failed: not a start-up hiccup
+      await new Promise((r) => setTimeout(r, 400));
     }
+    return null;
   }
 
   /** A browser records the same camera stream the page is already showing. */
@@ -136,14 +158,15 @@ export class ScanRecorder {
       if (!stream || typeof MediaRecorder === 'undefined') { resolve(null); return; }
       // VP8 first: every browser that records at all can encode it, which is not true of the others it may claim.
       const type = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
-      const rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 3_000_000 });
+      let rec: MediaRecorder;
+      try { rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 3_000_000 }); } catch { resolve(null); return; }
       const chunks: Blob[] = [];
       const timer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, maxS * 1000);
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
       rec.onstop = () => { clearTimeout(timer); this.webRecorder = null; resolve(chunks.length ? { blob: new Blob(chunks, { type: rec.mimeType || 'video/webm' }) } : null); };
       rec.onerror = () => { clearTimeout(timer); this.webRecorder = null; resolve(null); };
       this.webRecorder = rec;
-      rec.start();
+      try { rec.start(); } catch { clearTimeout(timer); this.webRecorder = null; resolve(null); }
     });
   }
 
@@ -176,6 +199,7 @@ export class ScanRecorder {
     this.onChange({
       recording: this.wanted, elapsedS: this.startedAt ? clock() - this.startedAt : 0,
       clips: this.clips.length + (this.wanted ? 1 : 0), steps: this.steps, turningFast: this.turnRate > TOO_FAST_DEG_S,
+      stoppedEarly: this.gaveUp && !this.wanted,
     });
   }
 }

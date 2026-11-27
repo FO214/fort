@@ -282,7 +282,8 @@ export function ScanScreen() {
             <View style={[styles.plate, { flex: 1 }]}>
               <Icon name="info" size={18} color={colors.textSecondary} />
               <T v="hudSecondary" numberOfLines={2} style={{ flex: 1 }} testID="scan-tip">
-                {!rec.recording ? 'Stand where the squad will start. Press Start, then walk.'
+                {rec.stoppedEarly ? (rec.clips > 0 ? 'The camera stopped recording. Finish to use what you filmed, or start again.' : 'The camera would not record. Close other apps using it, then start again.')
+                  : !rec.recording ? 'Stand where the squad will start. Press Start, then walk.'
                   : rec.elapsedS < MIN_SCAN_S ? `Keep going. At least ${MIN_SCAN_S} seconds.` : TIPS[tip]}
               </T>
             </View>
@@ -290,6 +291,11 @@ export function ScanScreen() {
               <>
                 <Button label="Cancel" size="md" onPress={() => { void recorder.current?.cancel(); setStep('brief'); }} testID="scan-cancel" />
                 <Button label="Finish" size="md" variant="primary" icon="check" disabled={!canFinish} onPress={() => { void finish(); }} testID="scan-finish" />
+              </>
+            ) : rec.stoppedEarly && rec.clips > 0 ? (
+              <>
+                <Button label="Start again" size="md" onPress={() => recorder.current?.start()} testID="scan-record" />
+                <Button label="Finish" size="md" variant="primary" icon="check" onPress={() => { void finish(); }} testID="scan-finish" />
               </>
             ) : (
               <>

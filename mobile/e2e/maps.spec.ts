@@ -331,3 +331,34 @@ test('importing a LiDAR capture: the wrong kind of file is refused, the upload s
   expect(meta.device.imported).toBe('Garage-poly.zip');
   await ada.ctx.close();
 });
+
+test('a camera that stops recording part-way through a scan does not lose what was filmed', async ({ browser }) => {
+  const ada = await phone(browser, 'Ada', { query: 'scanclip=2&scanmin=3' });
+  const token = await signIn(ada);
+  await ada.page.getByTestId('new-scan').click();
+  await ada.page.getByTestId('scan-name').fill('Cellar');
+  await ada.page.getByTestId('scan-start').click();
+  await ada.page.setViewportSize(LANDSCAPE);
+  await ada.page.getByTestId('scan-record').click();
+  await expect(ada.page.getByTestId('scan-clips')).toHaveText('clip 2', { timeout: 10_000 });
+
+  // The camera refuses to start another clip (on a phone: another app took it, or it ran out of space).
+  await ada.page.evaluate(() => {
+    (window as unknown as { MediaRecorder: unknown }).MediaRecorder = class { static isTypeSupported() { return true; } constructor() { throw new Error('the camera is gone'); } };
+  });
+  // The clip being filmed finishes; the next cannot start. The screen says so and offers what there is.
+  await expect(ada.page.getByTestId('scan-tip')).toContainText('The camera stopped recording', { timeout: 10_000 });
+  await expect(ada.page.getByTestId('scan-clips')).toHaveText('ready');
+  await shot(ada.page, '07-scan-stopped-early');
+  await ada.page.getByTestId('scan-finish').click();
+  await expect(ada.page.getByTestId('scan-Cellar')).toContainText('Waiting to start', { timeout: 15_000 });
+
+  // Both clips that were filmed before it stopped are on the server.
+  const mine = await (await fetch(`${API}/maps/mine`, { headers: { authorization: `Bearer ${token}` } })).json();
+  const root = path.join(__dirname, 'output', 'storage', 'scans');
+  const folder = fs.readdirSync(root).map((u) => path.join(root, u, mine.scans[0].id)).find((f) => fs.existsSync(f))!;
+  const meta = JSON.parse(fs.readFileSync(path.join(folder, 'scan.json'), 'utf8'));
+  expect(meta.clips).toHaveLength(2);
+  for (const c of meta.clips) expect(fs.statSync(path.join(folder, c.file)).size).toBeGreaterThan(2000);
+  await ada.ctx.close();
+});
