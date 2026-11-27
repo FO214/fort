@@ -84,7 +84,9 @@ async function onTheMap(p: Phone): Promise<void> {
 
 test('a player is found from the camera alone, and followed through the building', async ({ browser }) => {
   test.setTimeout(240_000);
-  const ada = await phone(browser, 'Ada', { server: stack.ws, before: wire });
+  // E2E_VIDEO=1 films the phone's screen during the walk (output/positioning-walk.webm). Off by default: filming takes
+  // processor time, and this test measures something that depends on timing.
+  const ada = await phone(browser, 'Ada', { server: stack.ws, before: wire, video: !!process.env.E2E_VIDEO });
   await onTheMap(ada);
   const start = fx.walk.poses[0];
 
@@ -136,7 +138,9 @@ test('a player is found from the camera alone, and followed through the building
   // The camera's field of view was never given; by now the app has learnt it from the service (the pictures are 68 degrees).
   expect(Number(loc.fov)).toBeGreaterThan(64);
   expect(Number(loc.fov)).toBeLessThan(72);
+  const film = ada.page.video();
   await ada.ctx.close();
+  if (film) await film.saveAs(path.join(OUT, 'positioning-walk.webm'));
 });
 
 test('a still of somewhere else places nobody, and a pass for one map opens no other', async ({ browser }) => {

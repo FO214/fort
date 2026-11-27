@@ -55,8 +55,9 @@ declare global {
   }
 }
 
-export async function phone(browser: Browser, name: string, opts: { deploy?: boolean; query?: string; server?: string; before?: (ctx: BrowserContext) => Promise<void> } = {}): Promise<Phone> {
-  const ctx = await browser.newContext();
+export async function phone(browser: Browser, name: string, opts: { deploy?: boolean; query?: string; server?: string; before?: (ctx: BrowserContext) => Promise<void>; video?: boolean } = {}): Promise<Phone> {
+  // `video`: film this phone's screen (sideways, as the game is played) into output/video/.
+  const ctx = await browser.newContext(opts.video ? { recordVideo: { dir: path.join(OUT, 'video'), size: LANDSCAPE } } : {});
   await ctx.addInitScript(installFakeGun);
   if (opts.before) await opts.before(ctx);
   const page = await ctx.newPage();
