@@ -24,6 +24,17 @@ export const WEB = Number(process.env.E2E_WEB_PORT ?? 8082);
 /** What the test server expects pipeline reports to be signed with. */
 export const HOOK_SECRET = 'e2e-pipeline-hook-secret-not-used-anywhere-else';
 
+// Camera positioning and the whole-system test need the mapping pipeline set up
+// (../pipeline/README.md) and a test building prepared for the app:
+//   cd ../pipeline && .venv/bin/python -m tools.app_fixture
+// Those tests start their own game server and positioning service (stack.ts). When the pipeline
+// is not set up they are skipped and nothing else changes.
+export const PIPELINE_DIR = path.join(__dirname, '..', '..', 'pipeline');
+export const PIPELINE_PYTHON = process.env.E2E_PIPELINE_PYTHON ?? path.join(PIPELINE_DIR, '.venv', 'bin', 'python');
+export const POSITIONING_FIXTURE = process.env.E2E_POSITIONING_FIXTURE ?? path.join(__dirname, 'output', 'positioning');
+export const BACKEND_PYTHON = process.env.E2E_PYTHON ?? (fs.existsSync(path.join(__dirname, '..', '..', 'backend', '.venv', 'bin', 'python')) ? path.join(__dirname, '..', '..', 'backend', '.venv', 'bin', 'python') : 'python3');
+export const HAS_POSITIONING = fs.existsSync(PIPELINE_PYTHON) && fs.existsSync(path.join(POSITIONING_FIXTURE, 'fixture.json'));
+
 // A whole mission in about a minute. Same rules, shorter waits and smaller
 // waves (a full squad's first wave is 5 zombies here, 8 in the real game).
 const TUNING = JSON.stringify({

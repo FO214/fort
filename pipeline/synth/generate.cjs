@@ -106,6 +106,14 @@ function scanJson(b, clips) {
   };
 }
 
+// The second walk through a building: poses ten times a second.
+function secondWalk(b, spec) {
+  return P.walkPoses(b, P.walkWaypoints(b), {
+    seed: spec.seed + 2000, turn_rate_deg: 70, pitch_deg: -4, rate: 10, speed: spec.name === 'house' ? 0.85 : 1.05,
+    height: 1.48, sweep_deg: 20, sweep_period: 7.5,
+  });
+}
+
 async function makeBuilding(page, spec, outRoot) {
   const b = B[spec.name](spec.seed);
   const dir = path.join(outRoot, spec.name);
@@ -202,7 +210,7 @@ async function makeBuilding(page, spec, outRoot) {
   // A second walk, for whoever tests the app end to end.
   const wDir = path.join(dir, 'walk');
   fresh(path.join(wDir, 'frames'));
-  const walk = P.walkPoses(b, P.walkWaypoints(b), { ...walkOpts, seed: spec.seed + 2000, rate: 10, speed: spec.name === 'house' ? 0.85 : 1.05, height: 1.48, sweep_deg: 20, sweep_period: 7.5 });
+  const walk = secondWalk(b, spec);
   const wFrames = [];
   for (let i = 0; i < walk.poses.length; i += 5) {
     const file = `frames/${pad(i / 5, 4)}.jpg`;
@@ -256,4 +264,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { openPage, render, BUILDINGS, HFOV };
+module.exports = { openPage, render, secondWalk, BUILDINGS, HFOV };

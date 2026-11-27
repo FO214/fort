@@ -99,6 +99,7 @@ export const dropGun = (page: Page) => page.evaluate(() => window.__fakeGun!.dro
 export const gunWrites = (page: Page) => page.evaluate(() => window.__fakeGun!.writes.map((w) => [...w]));
 
 export const API = `http://127.0.0.1:${BACKEND}`;
+const DEFAULT_API = API;
 
 /** The account this phone is signed in to, as the app keeps it. */
 export const accountToken = (page: Page) => page.evaluate(() => {
@@ -112,7 +113,8 @@ export const accountToken = (page: Page) => page.evaluate(() => {
  * pipeline do: start a scan, upload its (tiny, fake) clips, say they are up,
  * then report the map back signed as the pipeline. Returns the map's id.
  */
-export async function saveScannedMap(token: string, name: string, map: Record<string, unknown>, opts: { stopAt?: 'queued' | 'processing' } = {}): Promise<{ scanId: string; mapId: string }> {
+export async function saveScannedMap(token: string, name: string, map: Record<string, unknown>, opts: { stopAt?: 'queued' | 'processing'; api?: string } = {}): Promise<{ scanId: string; mapId: string }> {
+  const API = opts.api ?? DEFAULT_API;
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   const ok = async (r: Response) => { if (!r.ok) throw new Error(`${r.url}: ${r.status} ${await r.text()}`); return r.json(); };
   const made = await ok(await fetch(`${API}/scans`, { method: 'POST', headers: auth, body: JSON.stringify({ name, phone_height_m: 1.35, device: { model: 'e2e' }, clips: [{ duration_s: 30 }] }) }));
@@ -263,3 +265,14 @@ export const state = (page: Page) => page.evaluate(() => {
   const pick = (k: string[]) => Object.fromEntries(k.map((x) => [x, s[x]]));
   return { ...pick(['phase', 'connection', 'error', 'ammo', 'reloadingUntil', 'mission', 'zombieCount', 'squad']), pose: window.__loonieTracking?.pose() };
 });
+
+/** Sign in from the main menu's "My maps", on a server that signs people in by name. Leaves the phone on My maps. */
+export async function signInFromMenu(p: Phone): Promise<string> {
+  await p.page.getByTestId('maps-open').click();
+  await p.page.getByTestId('maps-sign-in').click();
+  await p.page.getByTestId('sign-in-dev').click();
+  await expect(p.page.getByTestId('account-name')).toHaveText(p.name);
+  const token = await accountToken(p.page);
+  await p.page.getByTestId('sheet-close').click();
+  return token;
+}

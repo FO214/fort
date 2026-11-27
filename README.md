@@ -3,7 +3,8 @@
 **Survive together.** A 1–4 player co-op zombie game played on phones mounted
 on Nerf guns, inside one building. The server owns the zombies; each phone
 draws them over its camera from its own position and heading, and the
-crosshair is the gun sight.
+crosshair is the gun sight. The blaster's trigger and magazine reach the phone
+over Bluetooth, and a squad can play in any building one of them has scanned.
 
 The build spec is [docs/pve-plan.md](docs/pve-plan.md). The interface follows
 the BLACKSITE design system: see [mobile/README.md](mobile/README.md#the-design-system).
@@ -14,26 +15,44 @@ server settings, the `LOONIE:HELI` text on the printed helicopter sign, and
 the test hooks.)
 
 ```
-backend/   FastAPI + WebSocket server: world, waves, mission, rules   → backend/README.md
-mobile/    Expo / React Native app: sensors, AR view, HUD             → mobile/README.md
-firmware/  ESP32 gun: trigger + reload buttons over Wi-Fi                → firmware/gun/README.md
-docs/      the build spec
+backend/    FastAPI + WebSocket server: world, waves, mission, rules,
+            accounts, scans and saved maps                              → backend/README.md
+mobile/     Expo / React Native app: sensors, AR view, HUD, the blaster
+            over Bluetooth, scanning a building, camera positioning     → mobile/README.md
+pipeline/   turns a scan into a map and a positioning database; the
+            positioning service; the Modal deployment                   → pipeline/README.md
+firmware/   ESP32 blaster: trigger and magazine switches over Bluetooth → firmware/gun/README.md
+hardware/   the printable blaster: CAD source, STLs, wiring, parts list → hardware/blaster/README.md
+supabase/   database tables and storage rules
+docs/       the build spec, the contracts between the parts, and setup
 ```
+
+**Two documents to read first:**
+
+- [docs/protocols.md](docs/protocols.md): exactly what the blaster, the app,
+  the server and the pipeline say to each other. One page, kept true.
+- [docs/SETUP.md](docs/SETUP.md): what to do, in order, to run all of this
+  for real (Supabase, Modal, the server, phone builds, blasters), and the
+  honest list of what has never been run on real hardware or accounts.
 
 ## Where the build is
 
 | Step | What | State |
 |---|---|---|
-| 0 | GPS walk test | skipped on request |
 | 1 | Server core: world, waves, shot validation | done |
 | 2 | Phone AR + shooting | done |
 | 3 | Full mission: knock, revive, helicopter, holdout, extraction | done |
-| 4 | Guns: ESP32 firmware, `/device`, pairing | done: one gun tested end to end on an ESP32-S3 → `firmware/gun/README.md` |
-| 5 | Building map | done: Schmeichel ground floor, real outline, interior from the walkthrough video; not yet checked on site |
-| 6 | Variety and feel | part done: four gun classes (as plain stat tables: no shotgun cone or rifle pierce yet), sound and haptic cues, keep-awake. The phone can draw walkers, runners, brutes and a boss; the server still only spawns walkers |
-| 7 | Real zombie art | done: a block-built, Minecraft-style zombie model rendered into sprite sheets: four types, each walking, biting and falling, seen from eight sides → `mobile/README.md` |
+| 4 | Blaster | **rebuilt for v2.** Printable shell with a hinged magazine and two magnetic switches (`hardware/blaster/`). Firmware talks Bluetooth Low Energy straight to its player's phone; the server no longer relays it. Logic tested on a PC; the app side tested against a simulated blaster. Not yet run on a board. |
+| 5 | Maps | The Schmeichel ground floor (GPS), an open arena (GPS), and **any building you scan** (v2): film a walk through it, and a few minutes later it is a map with walls, doors and zombie routes. |
+| 6 | Variety and feel | part done: four gun classes (as plain stat tables), sound and haptic cues, keep-awake. The phone can draw walkers, runners, brutes and a boss; the server still only spawns walkers |
+| 7 | Zombie art | done: a block-built zombie model rendered into sprite sheets → `mobile/README.md` |
 | UI | BLACKSITE design system | done: every screen, the HUD and all overlays → `mobile/README.md` |
-| Modes | Mission and Endless | done: the host picks in the lobby. Endless has no helicopter: waves keep coming around the squad, each tougher than the last, until nobody is standing → `backend/README.md` |
+| Modes | Mission and Endless | done → `backend/README.md` |
+| v2 | Squad on screen | done: every player's name over them at their real distance, and a tracer for every shot anyone fires |
+| v2 | Accounts and saved maps | done on the server and in the app, against a development sign-in; Supabase itself not yet connected → `docs/SETUP.md` |
+| v2 | Mapping pipeline | done and tested on rendered scans of two generated buildings; no real phone video yet → `pipeline/README.md` |
+| v2 | Camera-only positioning | done: on a scanned map no GPS or compass is used. Tested end to end with rendered pictures through the app's camera path; no real phone yet |
+| v2 | Gaussian splat of the scan | written; needs a GPU, never run |
 
 ## The building map
 
@@ -68,17 +87,53 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev
 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 # app (another terminal), then open in Expo Go on each phone. Needs Node 22.13 or newer.
-cd mobile && npm install && npx expo start
+cd mobile && npm install && npx expo start --go
 ```
+
+That is a development server and Expo Go: enough for missions on the
+built-in maps, with the on-screen fire button. The blaster needs a build of
+the app (Bluetooth is not in Expo Go), and scanned maps need the pipeline
+and the positioning service: `docs/SETUP.md`.
 
 ## Test everything
 
 ```sh
-cd backend && .venv/bin/python -m pytest
-cd mobile && npm run typecheck && npm run e2e
+cd backend && .venv/bin/python -m pytest                 # server (add TEST_DATABASE_URL for the Postgres tests)
+cd mobile && npm run typecheck && npm run e2e            # app: logic tests, then simulated phones against a real server
+sh firmware/gun/test/run_host_tests.sh                   # blaster logic, on a PC
+cd pipeline && ./synth/make_data.sh && .venv/bin/python -m pytest    # mapping pipeline, on generated buildings (slow the first time)
 ```
 
+The app's positioning and whole-system tests run only when the pipeline is
+set up beside it; `mobile/README.md` and `pipeline/README.md` say how.
+
 ## Decisions made while building
+
+Version 2 (blaster over Bluetooth, scanned maps, camera positioning):
+
+- **The blaster talks to the phone, not the server.** One hop instead of
+  three, no Wi-Fi password in the firmware, and it works wherever the phone
+  does. Pairing is "pull the trigger of the one you are holding".
+- **On a scanned map nothing comes from GPS or the compass.** The camera
+  says where the phone is about once a second; steps and the motion sensor
+  carry it in between. The blaster's magnets make a compass useless anyway.
+- **A map is playable before its 3D model exists.** The floor plan and the
+  positioning database take minutes on a CPU; the Gaussian splat needs a GPU
+  and only decorates the map's page. If it cannot be made the map says so.
+- **Accounts are only for saved maps.** Nobody needs one to play, and a
+  guest can join a mission on someone else's scanned map.
+- **A scan's real-world size comes from how high the phone was held**, which
+  the app asks for. Plain video has no scale of its own. The owner can then
+  correct it by measuring one thing ("this doorway is really 0.9 m").
+- **Walls stop bullets and hide zombies**, on every map that has walls. A
+  shot at a zombie behind a wall is spent on the wall.
+- **Zombies prefer to appear out of sight** on a scanned map: spawn points
+  no player has a line to are used first.
+- **Features are SIFT, not a learned model.** It runs on any CPU, needs no
+  model download, and its patent has expired; the code has one seam where a
+  stronger extractor can be swapped in later.
+
+Earlier:
 
 These go beyond the spec, or settle something it left open.
 
