@@ -141,6 +141,10 @@ the field of view out from the pictures). The test scans carry both.
 
 For tests, a scan may instead carry `frames/000000.jpg ...` plus
 `frames.json` (`{ "fps": 3, "fov_h_deg": 68, "frames": [ { "file", "t", "g", "steps" } ] }`).
+A frame may also carry `"pos": [x, y, z]`, the camera's position in metres
+in the capturing device's own tracking frame; `frames.json` may then carry
+`"up"` (a unit vector, default `[0, 1, 0]`) and `"source"`. That is the
+form an imported capture is turned into.
 
 ### An imported capture
 
@@ -153,9 +157,11 @@ scans/{user_id}/{scan_id}/
   capture.zip       at most 2 GB
 ```
 
-The pipeline unpacks the archive (refusing anything that would write outside
-its work folder, and anything unreasonably large), works out which app it
-came from, and turns it into frames with positions:
+`capture.file` must be a plain file name in the scan folder (default
+`capture.zip`); `phone_height_m` may be left out. The pipeline unpacks the
+archive, reading only its `.jpg` and `.json` entries, works out which app
+it came from, and turns it into frames with positions. An archive over
+2 GB, or one holding absolute paths, `..` or symbolic links, is refused.
 
 - Polycam's "raw data" export: `keyframes/images/*.jpg` with
   `keyframes/cameras/*.json` (the `corrected_` folders when present).
@@ -217,6 +223,12 @@ Rules the pipeline must meet, because the server refuses a map that breaks them:
   Positions come from the camera, not from GPS.
 - `spawn.hidden` true asks the server to prefer spawn points no player can see.
 - `doors` are openings, for drawing. They are not walls.
+- `stats.scale_source` says where the map's real-world size came from:
+  `device_tracking` (an imported capture's own camera positions),
+  `phone_height` (how high the phone was held), `steps` or `lowest_points`
+  (fallbacks), or `measured by the player` once the owner has corrected it.
+  With `device_tracking`, `loc.cam_height_m` is the camera height that was
+  measured, not one that was asked for.
 
 Other files next to it:
 
