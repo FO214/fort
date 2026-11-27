@@ -260,6 +260,7 @@ function MapSheet({ id, onClose, onChanged }: { id: string; onClose: () => void;
             <T v="overline" c={colors.textSecondary}>Is the size right?</T>
             <T v="caption" c={colors.textSecondary}>
               {detail.stats.scale_source === 'measured by the player' ? 'You have set the size of this map by measuring.'
+                : detail.stats.scale_source === 'device_tracking' ? 'This map takes its size from the LiDAR capture it was made from, so it should already be right. Change it only if a real distance disagrees.'
                 : 'A map made from plain video can be a few percent too big or too small. Measure one thing, such as a doorway, and tell it.'}
             </T>
             <View style={{ flexDirection: 'row', gap: space[3] }}>
