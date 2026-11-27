@@ -1,20 +1,99 @@
-# Handoff: zombie sprites from a 3D model
+# Handoff
 
-For whoever picks this up next. Written at the end of the session that made
-the branch `claude/sleepy-newton-1x9xfw`.
+For whoever picks this up next. Two pieces of work are described here, the
+newest first.
 
-## Where things stand
+# Version 2: Bluetooth blaster, scanned maps, camera positioning
 
-- **`main` already has** the BLACKSITE UI rebuild and endless mode (merged as
-  "Merge the BLACKSITE UI redesign and endless mode into main"), the Expo
-  SDK 58 upgrade, and a `sounds/` folder of mp3s the owner added.
-- **This branch is one commit on top of that `main`.** It replaces the
-  code-drawn zombies with sprites rendered from a 3D model: a block-built,
-  Minecraft-style zombie the owner supplied.
-- It is pushed, not merged, and has no pull request. The owner merged the
-  last branch themselves.
+Written at the end of the session that built it. **It is the local branch
+`fortirl-v2`, on top of `main`. Nothing was pushed**, on the owner's
+instruction; it was handed over as a git bundle. `docs/SETUP.md` says how to
+put it in a repository and how to run every part for real.
 
-## What the branch does
+## What exists
+
+```
+hardware/blaster/     the printable blaster (CadQuery source, 12 STLs, wiring, parts list)
+firmware/gun/         ESP32 firmware: two switches -> Bluetooth Low Energy. Logic in include/gun_core.h
+mobile/src/gun/       the app's side of the blaster: packets, pairing, reconnecting
+mobile/src/scan/      filming a building in clips with a motion log; resumable upload
+mobile/src/loc/       camera positioning during a match: stills, the service, field of view, map scale
+mobile/src/account/   sign-in (Supabase, or by name on a development server) and the scans/maps API
+mobile/src/ui/SquadLayer.tsx   name tags over squadmates, a tracer for every shot
+backend/app/api.py    HTTP: account, scans, saved maps, the pipeline's reports
+backend/app/{auth,store,storage,pipeline,config}.py   who is signed in; Postgres; files; starting the pipeline; settings
+pipeline/fortmap/     scan -> map.json + loc.npz (+ splat on a GPU); the positioning service; storage; the per-scan job
+pipeline/modal_app.py the Modal deployment (never deployed)
+pipeline/synth/       generates two test buildings with scans and ground truth
+supabase/migrations/  tables, row security, the storage bucket
+docs/protocols.md     THE CONTRACT between all of the above. Change it first, then the code.
+docs/SETUP.md         what the owner does next
+```
+
+## How to convince yourself it works
+
+```sh
+cd backend && TEST_DATABASE_URL=postgresql://... .venv/bin/python -m pytest -q
+sh firmware/gun/test/run_host_tests.sh
+cd pipeline && ./synth/make_data.sh && node synth/dense_walk.cjs && .venv/bin/python -m pytest -q
+cd pipeline && .venv/bin/python -m tools.app_fixture          # prepares the app's positioning test
+cd mobile && npm run typecheck && npm run test:logic
+cd mobile && npx expo export --platform web --output-dir dist && npx playwright test -c e2e/playwright.config.ts --trace off
+E2E_SYSTEM=1 npx playwright test -c e2e/playwright.config.ts --trace off system.spec.ts     # the whole loop; about ten minutes
+```
+
+The two tests worth reading before changing anything near them:
+
+- `mobile/e2e/positioning.spec.ts`: a walk through a generated building is
+  played into the app's camera; the app has to find and follow itself using
+  the real positioning service and a map the real pipeline built. It prints
+  and saves the error it measured (`e2e/output/positioning-report.json`).
+- `mobile/e2e/system.spec.ts`: a scan is uploaded to a real game server,
+  which runs the real pipeline, which reports back; the map appears in the
+  app; a mission is played on it with camera positioning.
+
+## What is not verified
+
+`docs/SETUP.md` ends with the full table. The short version: no real
+blaster, no real phone camera, no Supabase project, no Modal account and no
+GPU were available. Everything was tested one layer in from each of those.
+
+## Things a successor should know
+
+- **`g` and `fov_h_deg` are not sent by real phones** (`mobile/src/scan/recorder.ts`,
+  `mobile/src/loc/visual.ts`). How a phone's motion axes map to its camera
+  picture is unverified, so the app does not claim it. The pipeline and the
+  service work without both. Sending a correct `g` would let the service
+  reject more wrong answers; do it only after checking on a device.
+- **Stills are taken with `takePictureAsync` once a second** (`mobile/src/loc/camera.tsx`).
+  If that stutters or clicks on a phone, the fix is a frame-grabbing camera
+  library, behind the same `grabFrame()`.
+- **Between camera fixes the phone assumes you walk the way the blaster
+  points** (`mobile/src/game/position.ts`): each step moves the player along
+  the heading. Walking one way while aiming another drifts sideways until
+  the next fix, about a second later. In the positioning test the walker
+  sweeps the camera 20 degrees either side as they go, and that sideways
+  drift is most of the 0.3 m median error; the service's own answers are
+  within centimetres. Working the direction of travel out from successive
+  fixes would remove most of it.
+- **A resized map is not rebuilt.** The positioning database stays in the
+  scan's own metres; the server tells phones the factor (`loc.scale`) and
+  they convert. See protocols section 4, "Whose metres".
+- **The pipeline imports the server's map code** (`pipeline/fortmap/server_rules.py`)
+  rather than copying it, so a map the pipeline accepts is one the server
+  accepts. The Modal image copies `backend/app` in for that reason.
+- **Each real wall comes out as two lines**, one per face. Zombies and
+  bullets treat both as walls, which is right; the plan looks double-lined.
+- **Low furniture is floor, tall furniture is wall.** See `pipeline/README.md`.
+- The old Wi-Fi blaster path (`/device`, UDP discovery, `pair_gun`) is gone
+  from the server and the app. `git show 4b389e7` has it if it is ever wanted.
+
+# Earlier: zombie sprites from a 3D model
+
+Written at the end of the session that made the branch
+`claude/sleepy-newton-1x9xfw`. That work is merged into `main`.
+
+## What that branch did
 
 The game draws zombies as flat images over the camera. Those images now come
 from a 3D model, rendered ahead of time. Nothing draws 3D on the phone.
@@ -65,13 +144,13 @@ has the same part names (`waist`, `body`, `head`, `rightArm`, `leftArm`,
 
 ```sh
 # backend
-cd backend && .venv/bin/python -m pytest -q            # 106 tests
+cd backend && .venv/bin/python -m pytest -q
 
 # app
 cd mobile
 npm ci
 npm run typecheck
-npm run test:logic                                     # 49 pure-logic tests, about 2 s
+npm run test:logic                                     # pure-logic tests, about 2 s
 npx expo export --platform web --output-dir dist      # the e2e tests run against this build
 npx playwright test -c e2e/playwright.config.ts --trace off    # everything; about 4 minutes
 ```

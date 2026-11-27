@@ -200,6 +200,7 @@ test('a map its owner has resized still puts the player in the right place', asy
   const bigger = fx.walk.poses.filter((p) => p.t <= 12).map((p) => ({ ...p, x: p.x * k, y: p.y * k }));
   const log = await playWalk(ada.page, bigger, pictures.filter((f) => f.t <= 12));
   const err = log.map((s) => dist(s.pose, s.truth));
+  fs.writeFileSync(path.join(OUT, 'positioning-resized-log.json'), JSON.stringify(log.map((s) => [+s.t.toFixed(2), +s.truth.x.toFixed(3), +s.truth.y.toFixed(3), +s.pose.x.toFixed(3), +s.pose.y.toFixed(3), s.placed])));
   console.log('positioning on a resized map:', JSON.stringify({ scale: +k.toFixed(4), median_m: +pct(err, 50).toFixed(3), p90_m: +pct(err, 90).toFixed(3), worst_m: +Math.max(...err).toFixed(3) }));
   expect(pct(err, 50)).toBeLessThan(0.3);
   expect(pct(err, 90)).toBeLessThan(0.7);

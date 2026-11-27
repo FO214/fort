@@ -324,7 +324,16 @@ test building built (`../pipeline/README.md`); without that it is skipped.
 Frames rendered from a walk through a generated building are shown to the
 app's camera while the matching steps and turns are fed to its sensors; the
 app sends its stills to the real positioning service, and the test measures
-how far the app's idea of where it is strays from the truth.
+how far the app's idea of where it is strays from the truth. Two shorter
+tests check that a view of nothing recognisable places nobody, that a pass
+for one map opens no other, and that a map its owner has resized still puts
+the player in the right place.
+
+`e2e/system.spec.ts` (only with `E2E_SYSTEM=1`; about ten minutes) is the
+whole loop with every real part in it: a scan is uploaded to a game server
+of its own, which starts the real mapping pipeline on this machine; the map
+appears in the app with its floor plan; a mission is played on it,
+positioned by the camera.
 
 The logic tests also check the design system itself: contrast for every
 semantic pairing, HUD plates over a white scene, type and touch minimums,
