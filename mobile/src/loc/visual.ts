@@ -24,7 +24,13 @@ const SEEK_MS = 450;
 const TIMEOUT_MS = 5000;
 
 /** What the loop has been doing, for tests and on-device debugging. */
-export const locDebug = { sent: 0, placed: 0, refused: 0, errors: 0, lastReason: '' as string, lastTookMs: 0, lastSigma: 0, lastInliers: 0, fov: 0 };
+export const locDebug = {
+  sent: 0, placed: 0, refused: 0, errors: 0, lastReason: '' as string, lastSigma: 0, lastInliers: 0, fov: 0,
+  /** Milliseconds: taking the last still, the service's own time on it, and the whole round trip. */
+  lastGrabMs: 0, lastTookMs: 0, lastRoundMs: 0,
+  /** Every round trip so far, for a test to summarise. */
+  roundMs: [] as number[],
+};
 /** This camera's field of view, as far as the service has worked it out (see fov.ts). */
 const fov = new FovMemory();
 if (typeof window !== 'undefined') (window as unknown as { __loonieLoc?: unknown }).__loonieLoc = locDebug;
@@ -60,9 +66,11 @@ async function post(url: string, token: string, path: string, body: unknown): Pr
 export async function localiseOnce(): Promise<boolean> {
   const st = useStore.getState();
   if (!st.loc || !st.map || st.map.kind !== 'scan') return false;
-  const frame = await grabFrame();
+  const began = clock();
+  const frame = await grabFrame(clock);
   if (!frame) return false;
-  const takenAt = clock();
+  const takenAt = frame.at;
+  locDebug.lastGrabMs = Math.round((clock() - began) * 1000);
   const pose = tracking.pose();
   // The service answers in the scan's own metres; the map may have been resized since.
   const k = st.loc.scale && st.loc.scale > 0 ? st.loc.scale : 1;
@@ -79,6 +87,8 @@ export async function localiseOnce(): Promise<boolean> {
     // Where we already think we are narrows the search; before the first fix there is nothing to offer.
     ...(pose.hasFix ? { prior: priorFor(pose.x, pose.y, pose.acc, k) } : {}),
   });
+  locDebug.lastRoundMs = Math.round((clock() - began) * 1000);
+  if (locDebug.roundMs.push(locDebug.lastRoundMs) > 600) locDebug.roundMs.shift();
   if (!answer) { locDebug.errors++; locDebug.lastReason = 'unreachable'; return false; }
   locDebug.lastTookMs = answer.took_ms ?? 0;
   if (!answer.ok || answer.x == null || answer.y == null) { locDebug.refused++; locDebug.lastReason = answer.reason ?? 'refused'; return false; }

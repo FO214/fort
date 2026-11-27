@@ -17,13 +17,26 @@ const WANTED = ['640x480', '1280x720', '960x720', '1024x768', 'Medium', '1920x10
 
 let camera: CameraView | null = null;
 
-export interface Frame { b64: string; width: number; height: number }
+export interface Frame {
+  b64: string; width: number; height: number;
+  /**
+   * When the picture was taken, on the caller's clock. Taking a still is not
+   * instant, and the player keeps walking while it happens, so the moment
+   * matters: a still stamped a third of a second late puts a walking player
+   * a third of a metre behind where they are.
+   */
+  at: number;
+}
 
-/** One still from the live camera as base64 JPEG, or null if there is no camera right now. */
-export async function grabFrame(): Promise<Frame | null> {
+/**
+ * One still from the live camera as base64 JPEG, or null if there is no
+ * camera right now. `now` is the caller's clock (seconds).
+ */
+export async function grabFrame(now: () => number): Promise<Frame | null> {
   const cam = camera;
   if (!cam) return null;
   try {
+    const asked = now();
     const pic = await cam.takePictureAsync({
       base64: true, quality: 0.5, exif: false, shutterSound: false,
       // A browser hands back whatever the video is; shrink it there. A phone is asked for a small size up front.
@@ -32,7 +45,10 @@ export async function grabFrame(): Promise<Frame | null> {
     if (!pic) return null;
     const b64 = pic.base64 ?? (pic.uri?.startsWith('data:') ? pic.uri.slice(pic.uri.indexOf(',') + 1) : null);
     if (!b64) return null;
-    return { b64: b64.replace(/^data:image\/\w+;base64,/, ''), width: pic.width, height: pic.height };
+    // A browser copies the video frame that is on screen the moment it is asked; the time after that goes on making the
+    // JPEG. A phone's camera exposes somewhere inside the call, and the middle of it is the best single guess.
+    const at = Platform.OS === 'web' ? asked : (asked + now()) / 2;
+    return { b64: b64.replace(/^data:image\/\w+;base64,/, ''), width: pic.width, height: pic.height, at };
   } catch {
     return null;                                       // the camera was busy or going away: try again next time
   }

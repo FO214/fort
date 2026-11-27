@@ -42,8 +42,9 @@ let pictures: WalkPicture[];
 test.beforeAll(async () => {
   fx = JSON.parse(fs.readFileSync(path.join(POSITIONING_FIXTURE, 'fixture.json'), 'utf8')) as Fixture;
   pictures = fx.walk.frames.map((f) => ({ t: f.t, url: `/__walk/${f.file}` }));
-  // A mission that leaves a lone walker in peace: the first wave is a quarter of an hour away.
-  stack = await startStack({ backendPort: 8012, locPort: 8112, dir: path.join(OUT, 'stack-positioning'), tuning: { grace_s: 900 } });
+  // A mission that leaves a lone walker in peace: the first wave is a quarter of an hour away, and so is the one that
+  // would come when she walks past the helicopter.
+  stack = await startStack({ backendPort: 8012, locPort: 8112, dir: path.join(OUT, 'stack-positioning'), tuning: { grace_s: 900, hold_grace_s: 900 } });
 });
 test.afterAll(async () => { await stack?.stop(); });
 
@@ -100,9 +101,11 @@ test('a player is found from the camera alone, and followed through the building
 
   // The walk: 65 seconds through the hall and rooms at walking pace.
   const log: WalkSample[] = await playWalk(ada.page, fx.walk.poses, pictures);
+  await expect(ada.page.getByTestId('hp')).toBeVisible();        // still in the mission, standing
   await shot(ada.page, '08-positioning-after-walk');
 
   const loc = await ada.page.evaluate(() => ({ ...(window as unknown as { __loonieLoc: Record<string, number | string> }).__loonieLoc }));
+  const rounds = await ada.page.evaluate(() => [...(window as unknown as { __loonieLoc: { roundMs: number[] } }).__loonieLoc.roundMs]);
   const err = log.map((s) => dist(s.pose, s.truth));
   const headErr = log.filter((s) => s.pose.heading != null).map((s) => turn(s.pose.heading!, s.truth.heading));
   const report = {
@@ -110,6 +113,7 @@ test('a player is found from the camera alone, and followed through the building
     walk_s: Math.round(fx.walk.poses[fx.walk.poses.length - 1].t),
     found_after_s: +foundAfterS.toFixed(1),
     stills_sent: loc.sent, placed: loc.placed, refused: loc.refused, unreachable: loc.errors,
+    round_trip_ms: { median: pct(rounds, 50), p90: pct(rounds, 90) },
     field_of_view_learnt_deg: loc.fov,
     position_error_m: { median: +pct(err, 50).toFixed(3), p90: +pct(err, 90).toFixed(3), p99: +pct(err, 99).toFixed(3), worst: +Math.max(...err).toFixed(3) },
     heading_error_deg: { median: +pct(headErr, 50).toFixed(2), p90: +pct(headErr, 90).toFixed(2), worst: +Math.max(...headErr).toFixed(2) },
@@ -165,5 +169,42 @@ test('a still of somewhere else places nobody, and a pass for one map opens no o
   expect((await ask(mapId, grant.token)).status).toBe(200);
   expect((await ask('m_somebody_elses', grant.token)).status).toBe(401);
   expect((await ask(mapId)).status).toBe(401);
+  await ada.ctx.close();
+});
+
+test('a map its owner has resized still puts the player in the right place', async ({ browser }) => {
+  test.setTimeout(120_000);
+  // "This doorway is 0.9 m on the map but I measured 1.0": every distance on the map grows by a ninth. The positioning
+  // database is not rebuilt for that, so the phone has to convert what the service tells it.
+  const k = 1.0 / 0.9;
+  const ada = await phone(browser, 'Ada', { server: stack.ws, before: wire });
+  const token = await signInFromMenu(ada);
+  const { mapId } = await saveScannedMap(token, 'House', fx.map, { api: stack.api });
+  await publishBuiltMap(token, mapId);
+  const resized = await fetch(`${stack.api}/maps/${mapId}`, { method: 'PATCH', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ scale: k }) });
+  expect(resized.ok).toBe(true);
+  await ada.page.getByTestId('back-top').click();
+  await createSquad(ada);
+  await ada.page.getByRole('radio', { name: 'House (your scan)' }).click();
+  await loadWalk(ada.page, pictures);
+  await showFrame(ada.page, 0);
+  await startMission([ada]);
+  await intoMission(ada);
+  await holdPose(ada.page, fx.walk.poses[0]);
+
+  const grant = await ada.page.evaluate(() => window.__loonieStore!.getState().loc as { scale: number });
+  expect(grant.scale).toBeCloseTo(k, 4);
+  await expect.poll(() => ada.page.evaluate(() => window.__loonieTracking!.pose().hasFix), { timeout: 30_000, intervals: [100] }).toBe(true);
+
+  // The first twelve seconds of the walk, on the bigger map: everything is a ninth further from the corner it is measured from.
+  const bigger = fx.walk.poses.filter((p) => p.t <= 12).map((p) => ({ ...p, x: p.x * k, y: p.y * k }));
+  const log = await playWalk(ada.page, bigger, pictures.filter((f) => f.t <= 12));
+  const err = log.map((s) => dist(s.pose, s.truth));
+  console.log('positioning on a resized map:', JSON.stringify({ scale: +k.toFixed(4), median_m: +pct(err, 50).toFixed(3), p90_m: +pct(err, 90).toFixed(3), worst_m: +Math.max(...err).toFixed(3) }));
+  expect(pct(err, 50)).toBeLessThan(0.3);
+  expect(pct(err, 90)).toBeLessThan(0.7);
+  // Had the phone not converted, it would sit about a ninth of the way back toward the map's corner: well over half a metre out here.
+  const start = bigger[0];
+  expect(Math.hypot(start.x - start.x / k, start.y - start.y / k)).toBeGreaterThan(0.5);
   await ada.ctx.close();
 });
