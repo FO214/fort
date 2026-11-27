@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { PAIR_WINDOW_S, type GunLink } from '../store';
+import { PAIR_WINDOW_S, type GunLink, type GunNote } from '../store';
 import { borders, colors, radius, space, touch } from '../theme';
 import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
@@ -8,29 +8,42 @@ import { ProgressBar } from './ProgressBar';
 import { T } from './T';
 
 /**
- * Pairing a blaster to this phone.
+ * Pairing a blaster to this phone, over Bluetooth.
  *
- *   none     → "Pair gun"
- *   pairing  → "Pull your trigger now", counting down the server's 10 s window
- *   paired   → "Gun paired", only once the gun itself has answered
- *   timeout  → nothing answered; try again
- *   lost     → a paired gun dropped off; it comes back by itself, or pair again
+ *   none         → "Pair gun"
+ *   searching    → the browser's own list of nearby guns is open
+ *   pairing      → "Pull your trigger now", counting down ten seconds
+ *   paired       → "Gun paired", only once the gun itself has answered
+ *   timeout      → no gun was found, or none pulled its trigger; try again
+ *   lost         → a paired gun went out of range; it comes back by itself
+ *   unavailable  → Bluetooth is off, not allowed, or not in this build
  *
- * Tapping the button only opens the window. Nothing here claims success:
- * that word comes from the hardware, through the server.
+ * Tapping the button only starts the search. Nothing here claims success:
+ * that word comes from the hardware.
  */
-export function PairGunControl({ gun, pairingUntil, onPair }: { gun: GunLink; pairingUntil: number; onPair: () => void }) {
+export function PairGunControl({ gun, note = null, name = null, pairingUntil, onPair }: {
+  gun: GunLink; note?: GunNote; name?: string | null; pairingUntil: number; onPair: () => void;
+}) {
   if (gun === 'pairing') return <Pairing until={pairingUntil} />;
+  if (gun === 'searching') {
+    return (
+      <Row icon="pairing" tint={colors.brand.amber} title="Looking for your blaster" detail="Pick it from the list your browser is showing." testID="pair-gun-state">
+        {null}
+      </Row>
+    );
+  }
   if (gun === 'paired') {
     return (
-      <Row icon="check" tint={colors.status.health} title="Gun paired" detail="Trigger and reload are live." testID="pair-gun-state">
+      <Row icon="check" tint={colors.status.health} title="Gun paired" detail={`${name ? `${name}. ` : ''}Trigger and reload are live.`} testID="pair-gun-state">
         <Button label="Pair again" variant="tertiary" size="sm" onPress={onPair} testID="pair-gun" />
       </Row>
     );
   }
   if (gun === 'timeout') {
+    const none = note === 'none_found';
     return (
-      <Row icon="timeout" tint={colors.brand.amber} title="Pairing timed out" detail="No gun answered in 10 seconds." testID="pair-gun-state">
+      <Row icon="timeout" tint={colors.brand.amber} title={none ? 'No blaster found' : 'Pairing timed out'}
+        detail={none ? 'Plug it into the phone. Its light blinks while it waits.' : 'No trigger was pulled in 10 seconds.'} testID="pair-gun-state">
         <Button label="Retry" size="sm" icon="retry" onPress={onPair} testID="pair-gun" />
       </Row>
     );
@@ -42,7 +55,17 @@ export function PairGunControl({ gun, pairingUntil, onPair }: { gun: GunLink; pa
       </Row>
     );
   }
-  return <Button label="Pair gun" icon="pairing" onPress={onPair} testID="pair-gun" accessibilityHint="Opens a ten second window. Pull your blaster's trigger to pair it." />;
+  if (gun === 'unavailable') {
+    const [title, detail] = note === 'off' ? ['Bluetooth is off', 'Turn it on, then try again.']
+      : note === 'denied' ? ['Bluetooth is not allowed', 'Allow it for FortIRL in Settings, then try again.']
+      : ['No Bluetooth here', 'Use the installed app, or Chrome on a laptop or Android.'];
+    return (
+      <Row icon="unpaired" tint={colors.status.neutral} title={title} detail={detail} testID="pair-gun-state">
+        <Button label="Retry" size="sm" icon="retry" onPress={onPair} testID="pair-gun" />
+      </Row>
+    );
+  }
+  return <Button label="Pair gun" icon="pairing" onPress={onPair} testID="pair-gun" accessibilityHint="Starts a ten second window. Pull your blaster's trigger to pair it." />;
 }
 
 function Pairing({ until }: { until: number }) {

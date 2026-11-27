@@ -11,21 +11,25 @@ export interface FeedItem { key: string; at: number; text: string; detail?: stri
 /** A mission-level moment worth a banner: a wave starting, the objective changing. */
 export interface Banner { key: string; at: number; title: string; detail?: string; tone: 'objective' | 'danger' | 'neutral' }
 /**
- * The player's physical gun.
- *   none      never paired
- *   pairing   the 10 s window is open, waiting for a trigger pull
- *   paired    a gun answered and is connected
- *   timeout   the window closed with no gun
- *   lost      a paired gun dropped off the network
+ * The player's physical gun, reached over Bluetooth (src/gun/link.ts).
+ *   none         never paired
+ *   searching    looking for guns; in a browser, its own list is open
+ *   pairing      the 10 s window is open, waiting for a trigger pull
+ *   paired       a gun answered and is connected
+ *   timeout      the window closed with no gun (see GunNote for which way)
+ *   lost         a paired gun dropped out of range; it is being looked for
+ *   unavailable  Bluetooth cannot be used right now (see GunNote for why)
  */
-export type GunLink = 'none' | 'pairing' | 'paired' | 'timeout' | 'lost';
+export type GunLink = 'none' | 'searching' | 'pairing' | 'paired' | 'timeout' | 'lost' | 'unavailable';
+/** The detail behind `timeout` and `unavailable`. */
+export type GunNote = 'off' | 'denied' | 'unsupported' | 'none_found' | 'no_pull' | null;
 export interface Prefs {
   haptics: boolean; sound: boolean; hudScale: number;
   /** The furthest wave this phone has reached in endless mode. */
   bestEndlessWave: number;
 }
 export const HUD_SCALES = [0.9, 1, 1.12] as const;
-/** The server's pairing window (backend/app/devices.py, PAIR_WINDOW_S). */
+/** How long the player has to pull the trigger once pairing starts, seconds. */
 export const PAIR_WINDOW_S = 10;
 export interface ShotFeedback { key: number; at: number; kind: 'hit' | 'kill' | 'miss'; reason: string }
 export interface Damage { key: number; at: number; dir: number | null; damage: number; hp: number }
@@ -93,10 +97,13 @@ interface State {
   hasCompass: boolean;
   sensorError: string | null;
   gun: GunLink;
+  gunNote: GunNote;
+  /** The paired gun's own name, for example "FortIRL-3F2A". */
+  gunName: string | null;
   /** `Date.now() / 1000` at which the pairing window closes. */
   pairingUntil: number;
-  /** Call after sending pair_gun; shows "pairing" until a gun answers or the window closes. */
-  startPairing: () => void;
+  /** Written only by src/gun/link.ts. */
+  setGun: (g: Partial<Pick<State, 'gun' | 'gunNote' | 'gunName' | 'pairingUntil'>>) => void;
   /** `Date.now() / 1000` when the link to the server dropped, 0 while it is up. */
   lostAt: number;
   prefs: Prefs;
@@ -155,7 +162,6 @@ const feedItem = (text: string, tone: FeedItem['tone'], detail?: string): FeedIt
   ({ key: `f${++feedback}`, at: Date.now() / 1000, text, detail, tone });
 const bannerOf = (title: string, tone: Banner['tone'], detail?: string): Banner =>
   ({ key: `b${++feedback}`, at: Date.now() / 1000, title, detail, tone });
-let pairTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useStore = create<State>((set, get) => ({
   phase: 'menu',
@@ -194,6 +200,8 @@ export const useStore = create<State>((set, get) => ({
   hasCompass: false,
   sensorError: null,
   gun: 'none',
+  gunNote: null,
+  gunName: null,
   pairingUntil: 0,
   lostAt: 0,
   prefs: DEFAULT_PREFS,
@@ -218,12 +226,7 @@ export const useStore = create<State>((set, get) => ({
   setGpsAcc: (gpsAcc) => set({ gpsAcc }),
   setHasCompass: (hasCompass) => set({ hasCompass }),
   setSensorError: (sensorError) => set({ sensorError }),
-  startPairing: () => {
-    set({ gun: 'pairing', pairingUntil: Date.now() / 1000 + PAIR_WINDOW_S });
-    // The server closes its window at 10 s; say so on screen a moment after.
-    if (pairTimer) clearTimeout(pairTimer);
-    pairTimer = setTimeout(() => { if (get().gun === 'pairing') set({ gun: 'timeout' }); }, PAIR_WINDOW_S * 1000 + 600);
-  },
+  setGun: (g) => set(g),
 
   handle: (m) => {
     const s = get();
@@ -340,11 +343,6 @@ export const useStore = create<State>((set, get) => ({
         else if (m.phase !== 'final') set({ banner: bannerOf(label, 'objective', m.count ? `${m.count} incoming` : undefined) });
         return;
       }
-      case 'gun':
-        // Only the gun itself says "paired"; a gun that was paired and drops is "lost".
-        if (pairTimer && m.on) { clearTimeout(pairTimer); pairTimer = null; }
-        set({ gun: m.on ? 'paired' : s.gun === 'paired' || s.gun === 'lost' ? 'lost' : s.gun });
-        return;
       case 'reload':
         if (m.player_id === myId) set({ reloadingUntil: m.until });
         return;
@@ -377,7 +375,7 @@ export const useStore = create<State>((set, get) => ({
       phase: 'menu', session: null, hostId: null, roster: [], settings: null, roomPhase: 'lobby',
       ended: null, feed: [], banner: null, shots: [], damages: [], squad: [], mission: NO_MISSION, extract: NO_EXTRACT, zombieCount: 0,
       mode: 'mission', startedAt: 0,
-      error: null, connection: 'idle', lostAt: 0, gun: 'none', deployed: true, hostNote: null,
+      error: null, connection: 'idle', lostAt: 0, deployed: true, hostNote: null,
     });
     persist(get, null);
   },

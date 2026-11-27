@@ -6,7 +6,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import {
-  LANDSCAPE, PORTRAIT, SERVER, appUrl, connectGun, createSquad, dropGun, gunButton, hud, intoMission, joinSquad, phone, place, shot,
+  LANDSCAPE, PORTRAIT, SERVER, appUrl, createSquad, dropGun, gunButton, gunWrites, hud, intoMission, joinSquad, phone, place, plugInGun, shot,
   startMission,
 } from './helpers';
 
@@ -141,14 +141,20 @@ test('lobby: a phone already sideways on its blaster gets two columns, nothing o
   for (const x of [ada, bo]) await x.ctx.close();
 });
 
-test('pairing a blaster: the window, the timeout, and "paired" only when the gun itself answers', async ({ browser }) => {
+test('pairing a blaster over Bluetooth: none found, no pull, paired only when the gun itself answers', async ({ browser }) => {
   test.setTimeout(90_000);
   const ada = await phone(browser, 'Ada');
   await createSquad(ada);
   const state = ada.page.getByTestId('pair-gun-state');
-  const gunId = `e2e-${Date.now()}`;
 
-  // No gun on the network: the ten seconds run out, and it says so.
+  // No gun switched on: the search comes back empty, and it says so.
+  await ada.page.getByTestId('pair-gun').click();
+  await expect(state).toContainText('No blaster found');
+  await expect(state).not.toContainText('Gun paired');
+  await shot(ada.page, '03-lobby-no-blaster');
+
+  // A gun is found, but nobody pulls its trigger: the ten seconds run out.
+  await plugInGun(ada.page);
   await ada.page.getByTestId('pair-gun').click();
   await expect(state).toContainText('Pull your trigger now');
   await expect(ada.page.getByTestId('pair-countdown')).toContainText(/^(10|9|8)s$/);
@@ -157,8 +163,7 @@ test('pairing a blaster: the window, the timeout, and "paired" only when the gun
   await expect(state).not.toContainText('Gun paired');
   await shot(ada.page, '03-lobby-pairing-timeout');
 
-  // Retry with a gun: nothing is claimed until its trigger is pulled.
-  await connectGun(ada.page, gunId);
+  // Retry: nothing is claimed until the trigger is pulled.
   await ada.page.getByTestId('pair-gun').click();
   await expect(state).toContainText('Pull your trigger now');
   await ada.page.waitForTimeout(600);
@@ -166,17 +171,18 @@ test('pairing a blaster: the window, the timeout, and "paired" only when the gun
   await gunButton(ada.page, 'trigger', true);
   await gunButton(ada.page, 'trigger', false);
   await expect(state).toContainText('Gun paired');
+  await expect(state).toContainText('FortIRL-E2E1');
   await expect(ada.page.getByTestId('player-Ada')).toContainText('Gun paired');
   await shot(ada.page, '03-lobby-gun-paired');
 
-  // The gun drops off the network, then finds its way back on its own.
+  // The gun goes out of range, then comes back and is picked up without asking.
   await dropGun(ada.page);
   await expect(state).toContainText('Gun disconnected');
   await shot(ada.page, '03-lobby-gun-disconnected');
-  await connectGun(ada.page, gunId);
-  await expect(state).toContainText('Gun paired');
+  await plugInGun(ada.page);
+  await expect(state).toContainText('Gun paired', { timeout: 10_000 });
 
-  // In the mission its buttons are the trigger and the reload.
+  // In the mission its trigger fires and its magazine reloads.
   await startMission([ada]);
   await intoMission(ada);
   await place(ada.page, 0, 0);
@@ -184,8 +190,12 @@ test('pairing a blaster: the window, the timeout, and "paired" only when the gun
   await gunButton(ada.page, 'trigger', true);
   await gunButton(ada.page, 'trigger', false);
   await expect.poll(() => hud.ammo(ada.page)).toBe(before - 1);
+  // Each shot that goes off pulses the gun's light and rumble: command 1, 40 ms.
+  expect(await gunWrites(ada.page)).toContainEqual([1, 4]);
   await gunButton(ada.page, 'reload', true);
   await expect(ada.page.getByTestId('ammo-panel')).toContainText('Reloading');
+  await gunButton(ada.page, 'reload', false);
+  // Holding the trigger when the gun drops must not leave it firing.
   await dropGun(ada.page);
   await expect(ada.page.getByTestId('hint')).toContainText('Gun disconnected');
   await shot(ada.page, '05-hud-gun-disconnected');

@@ -16,6 +16,7 @@ import { borders, colors, space } from '../theme';
 import { Button } from '../ui/Button';
 import { ClassCard } from '../ui/ClassCard';
 import { Segmented } from '../ui/Controls';
+import { gunLink } from '../gun/link';
 import { PairGunControl } from '../ui/PairGunControl';
 import { Divider } from '../ui/Panel';
 import { OpenSlot, RosterRow } from '../ui/RosterRow';
@@ -157,7 +158,7 @@ export function LobbyScreen() {
   );
 
   const gun = (
-    <PairGunControl gun={s.gun} pairingUntil={s.pairingUntil} onPair={() => { net.pairGun(); s.startPairing(); }} />
+    <PairGunControl gun={s.gun} note={s.gunNote} name={s.gunName} pairingUntil={s.pairingUntil} onPair={() => { void gunLink.pair(); }} />
   );
 
   // Beside Start (the host) it is a fixed width; on its own (everyone else) it takes the row.

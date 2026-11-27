@@ -162,9 +162,12 @@ export function GalleryScreen({ onClose }: { onClose?: () => void }) {
           <Section n="08" title="Gun pairing">
             <PairGunControl gun="none" pairingUntil={0} onPair={() => {}} />
             <PairGunControl gun="pairing" pairingUntil={Date.now() / 1000 + 7.4} onPair={() => {}} />
-            <PairGunControl gun="paired" pairingUntil={0} onPair={() => {}} />
-            <PairGunControl gun="timeout" pairingUntil={0} onPair={() => {}} />
+            <PairGunControl gun="searching" pairingUntil={0} onPair={() => {}} />
+            <PairGunControl gun="paired" name="FortIRL-3F2A" pairingUntil={0} onPair={() => {}} />
+            <PairGunControl gun="timeout" note="no_pull" pairingUntil={0} onPair={() => {}} />
+            <PairGunControl gun="timeout" note="none_found" pairingUntil={0} onPair={() => {}} />
             <PairGunControl gun="lost" pairingUntil={0} onPair={() => {}} />
+            <PairGunControl gun="unavailable" note="off" pairingUntil={0} onPair={() => {}} />
           </Section>
 
           <Section n="09" title="Icon set">

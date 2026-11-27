@@ -11,6 +11,7 @@ import { MainMenuScreen } from './src/screens/MainMenuScreen';
 import { MatchScreen } from './src/screens/MatchScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
+import { gunLink } from './src/gun/link';
 import { useStore } from './src/store';
 import { colors } from './src/theme';
 
@@ -31,7 +32,7 @@ export default function App() {
   const [hydrated, setHydrated] = useState(false);
   const fontsReady = useAppFonts();
   useEffect(() => {
-    useStore.getState().hydrate().finally(() => setHydrated(true));
+    useStore.getState().hydrate().finally(() => { setHydrated(true); void gunLink.resume(); });
   }, []);
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { willFire } from '../game/ammo';
 import { feedback } from '../game/feedback';
+import { gunLink } from '../gun/link';
 import { HordeEar, nearestDistance } from '../game/horde';
 import { preloadSounds, setHorde } from '../game/sound';
 import { distXY } from '../game/geo';
@@ -162,7 +163,7 @@ export function MatchScreen() {
       lastShotAt.current = t;
       st.predictShot(seq);
     }
-    if (loaded) setKick((k) => k + 1);
+    if (loaded) { setKick((k) => k + 1); gunLink.pulse(40); }
     feedback(loaded ? 'fire' : 'empty', weapon?.id);
   }, []);
   const down = useCallback(() => {
@@ -175,9 +176,9 @@ export function MatchScreen() {
   // A paired gun's buttons act exactly like the on-screen ones.
   const pad = useRef({ down, up });
   pad.current = { down, up };
-  useEffect(() => net.onGun((m) => {
-    if (m.t === 'reload_btn') net.reload();
-    else if (m.down) { if (!auto.current) pad.current.down(); }
+  useEffect(() => gunLink.onEvent((e) => {
+    if (e.k === 'reload') net.reload();
+    else if (e.down) { if (!auto.current) pad.current.down(); }
     else pad.current.up();
   }), []);
 
@@ -397,7 +398,7 @@ export function MatchScreen() {
       <ConnectionOverlay onLeave={leave} />
 
       {menu ? (
-        <HudMenu isHost={isHost} canMarkArrived={canArrive} gun={s.gun} pairingUntil={s.pairingUntil} onPair={() => { net.pairGun(); s.startPairing(); }}
+        <HudMenu isHost={isHost} canMarkArrived={canArrive} gun={s.gun} gunNote={s.gunNote} gunName={s.gunName} pairingUntil={s.pairingUntil} onPair={() => { void gunLink.pair(); }}
           onArrived={() => net.arrived()} onAbort={() => { setMenu(false); net.reset(); }} onLeave={leave} onClose={() => setMenu(false)} />
       ) : null}
 

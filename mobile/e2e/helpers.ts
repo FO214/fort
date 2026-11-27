@@ -6,6 +6,7 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { installFakeGun } from './fakeGun';
 import { BACKEND } from './playwright.config';
 
 export const OUT = path.join(__dirname, 'output');
@@ -17,7 +18,6 @@ export const shot = async (p: Page, name: string) => {
 };
 
 export const SERVER = `ws://localhost:${BACKEND}/ws`;
-export const DEVICE = `ws://localhost:${BACKEND}/device`;
 /**
  * The app as a simulated phone. Most tests skip the deploy sequence (turn,
  * mount, position, countdown) so they can get straight to the mission; the
@@ -42,6 +42,7 @@ declare global {
       fix: (lat: number, lon: number, acc?: number, snap?: boolean) => void;
     };
     __loonieStore?: { getState: () => Record<string, any> };
+    __fakeGun?: { plugIn: () => void; press: (which: 'trigger' | 'reload', down: boolean) => void; drop: () => void; writes: number[][]; connected: boolean };
     __loonieZombies?: { latest: () => ZRow[] };
     __loonieTracking?: { pose: () => Pose; position: { origin: [number, number] | null } };
     __loonieAR?: {
@@ -53,6 +54,7 @@ declare global {
 
 export async function phone(browser: Browser, name: string, opts: { deploy?: boolean; query?: string; server?: string } = {}): Promise<Phone> {
   const ctx = await browser.newContext();
+  await ctx.addInitScript(installFakeGun);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console.error`, m.text()); });
@@ -82,20 +84,15 @@ export async function abortMission(host: Phone): Promise<void> {
 }
 
 /**
- * A blaster on the network. It says hello, then sends button presses, as the
- * ESP32 firmware does. Runs inside the page, which already has a WebSocket.
+ * The blaster. Every simulated phone has a fake one (e2e/fakeGun.ts) that is
+ * switched off until a test plugs it in.
  */
-export async function connectGun(page: Page, gunId: string): Promise<void> {
-  await page.evaluate(({ url, gunId }) => new Promise<void>((resolve, reject) => {
-    const ws = new WebSocket(url);
-    (window as unknown as { __gun?: WebSocket }).__gun = ws;
-    ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', gun_id: gunId })); resolve(); };
-    ws.onerror = () => reject(new Error('gun could not connect'));
-  }), { url: DEVICE, gunId });
-}
+export const plugInGun = (page: Page) => page.evaluate(() => window.__fakeGun!.plugIn());
 export const gunButton = (page: Page, b: 'trigger' | 'reload', down: boolean) =>
-  page.evaluate(({ b, down }) => (window as unknown as { __gun: WebSocket }).__gun.send(JSON.stringify({ t: 'btn', b, down })), { b, down });
-export const dropGun = (page: Page) => page.evaluate(() => (window as unknown as { __gun: WebSocket }).__gun.close());
+  page.evaluate(({ b, down }) => window.__fakeGun!.press(b, down), { b, down });
+export const dropGun = (page: Page) => page.evaluate(() => window.__fakeGun!.drop());
+/** Commands the app has sent to the gun, as byte arrays. */
+export const gunWrites = (page: Page) => page.evaluate(() => window.__fakeGun!.writes.map((w) => [...w]));
 
 /** Host creates a squad; returns the four-letter code. */
 export async function createSquad(host: Phone): Promise<string> {

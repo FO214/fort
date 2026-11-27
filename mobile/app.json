@@ -15,7 +15,8 @@
         "NSCameraUsageDescription": "FortIRL shows the live camera behind the HUD, so zombies appear in the room with you.",
         "NSLocationWhenInUseUsageDescription": "FortIRL uses your position and heading to place you, your squad and the zombies in the building.",
         "ITSAppUsesNonExemptEncryption": false,
-        "NSMotionUsageDescription": "FortIRL uses motion to follow where your blaster points and to count your steps."
+        "NSMotionUsageDescription": "FortIRL uses motion to follow where your blaster points and to count your steps.",
+        "NSBluetoothAlwaysUsageDescription": "FortIRL connects to your blaster over Bluetooth, so its trigger and reload work in the game."
       }
     },
     "android": {
@@ -69,7 +70,15 @@
         }
       ],
       "expo-asset",
-      "expo-audio"
+      "expo-audio",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "FortIRL connects to your blaster over Bluetooth, so its trigger and reload work in the game."
+        }
+      ]
     ]
   }
 }

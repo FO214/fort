@@ -4,6 +4,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { fromLocal, toLocal, angleDiffDeg } from '../src/game/geo';
+import { GunDecoder, cmdDebounce, cmdIdentify, cmdPulse, encodePacket, fromBase64, parsePacket, toBase64 } from '../src/gun/protocol';
 import { OrientationTracker, pitchFromAttitude } from '../src/game/orientation';
 import { PositionTracker, STEP_M } from '../src/game/position';
 import { StepDetector } from '../src/game/steps';
@@ -18,6 +19,78 @@ const ORIGIN: [number, number] = [43.4723, -80.5449];
 const FRAME = { origin: ORIGIN, rotation_deg: 0, start: [0, 0] as [number, number] };
 const fix = (x: number, y: number, rotation = 0) => fromLocal(x, y, ORIGIN[0], ORIGIN[1], rotation);
 const rad = (d: number) => (d * Math.PI) / 180;
+
+test.describe('gun packets', () => {
+  const pkt = (state: number, changed: number, seq: number, ms = 1000) => encodePacket({ state, changed, seq, ms });
+
+  test('a packet round-trips, time is little-endian, and anything else is refused', () => {
+    const bytes = encodePacket({ state: 3, changed: 1, seq: 200, ms: 0x01020304 });
+    expect([...bytes]).toEqual([1, 3, 1, 200, 4, 3, 2, 1]);
+    expect(parsePacket(bytes)).toEqual({ state: 3, changed: 1, seq: 200, ms: 0x01020304 });
+    expect(parsePacket(new Uint8Array([1, 0, 0]))).toBeNull();                      // too short
+    expect(parsePacket(new Uint8Array([2, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();       // a version this app does not know
+    expect(parsePacket(encodePacket({ state: 1, changed: 1, seq: 0, ms: 0xfffffffe }))!.ms).toBe(0xfffffffe);
+  });
+
+  test('trigger down and up, and one reload per slap of the magazine', () => {
+    const d = new GunDecoder();
+    expect(d.feed(pkt(0, 0, 0))).toEqual([]);                                       // the state report on subscribing
+    expect(d.feed(pkt(1, 1, 1))).toEqual([{ k: 'trigger', down: true }]);
+    expect(d.triggerDown).toBe(true);
+    expect(d.feed(pkt(3, 2, 2))).toEqual([{ k: 'reload' }]);                        // magazine up while the trigger is held
+    expect(d.feed(pkt(1, 2, 3))).toEqual([]);                                       // magazine drops back: not an event
+    expect(d.feed(pkt(0, 1, 4))).toEqual([{ k: 'trigger', down: false }]);
+    expect(d.triggerDown).toBe(false);
+  });
+
+  test('a missed packet is made good from the state byte, and counted', () => {
+    const d = new GunDecoder();
+    d.feed(pkt(0, 0, 10));
+    // The "trigger down" packet (seq 11) never arrived; the next one says it is up again, magazine up.
+    expect(d.feed(pkt(2, 1, 12))).toEqual([{ k: 'reload' }]);
+    expect(d.missed).toBe(1);
+    // Down was missed, so was up: nothing to report, and nothing left "held".
+    expect(d.triggerDown).toBe(false);
+    // A lost release must still be noticed: down arrives, the up is lost, then a later packet shows it up.
+    d.feed(pkt(3, 1, 13));
+    expect(d.feed(pkt(0, 2, 15))).toEqual([{ k: 'trigger', down: false }]);
+    expect(d.missed).toBe(2);
+  });
+
+  test('the same packet twice is one event, and the sequence wraps at 256', () => {
+    const d = new GunDecoder();
+    d.feed(pkt(0, 0, 254));
+    expect(d.feed(pkt(1, 1, 255))).toEqual([{ k: 'trigger', down: true }]);
+    expect(d.feed(pkt(1, 1, 255))).toEqual([]);                                     // a read after the notify
+    expect(d.feed(pkt(0, 1, 0))).toEqual([{ k: 'trigger', down: false }]);
+    expect(d.missed).toBe(0);
+  });
+
+  test('joining mid-pull: with no earlier state, the changed bits are believed', () => {
+    const d = new GunDecoder();
+    expect(d.feed(pkt(1, 1, 40))).toEqual([{ k: 'trigger', down: true }]);
+    const held = new GunDecoder();
+    expect(held.feed(pkt(1, 0, 41))).toEqual([]);                                   // a state report: held, but no new pull
+    expect(held.triggerDown).toBe(true);
+  });
+
+  test('commands are two bytes, clamped to what the gun accepts', () => {
+    expect([...cmdPulse(40)]).toEqual([1, 4]);
+    expect([...cmdPulse(99999)]).toEqual([1, 255]);
+    expect([...cmdDebounce(2)]).toEqual([2, 5]);
+    expect([...cmdDebounce(25)]).toEqual([2, 25]);
+    expect([...cmdIdentify()]).toEqual([3, 0]);
+  });
+
+  test('base64 for the native Bluetooth library round-trips every length', () => {
+    for (let n = 0; n <= 9; n++) {
+      const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + 250) & 255);
+      expect([...fromBase64(toBase64(bytes))]).toEqual([...bytes]);
+    }
+    expect(toBase64(new Uint8Array([1, 3, 1, 200, 4, 3, 2, 1]))).toBe(Buffer.from([1, 3, 1, 200, 4, 3, 2, 1]).toString('base64'));
+    expect([...fromBase64('AQMByAQDAgE=')]).toEqual([1, 3, 1, 200, 4, 3, 2, 1]);
+  });
+});
 
 test.describe('geo', () => {
   test('lat/lon and map metres round-trip, with and without rotation', () => {
