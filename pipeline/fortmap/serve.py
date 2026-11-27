@@ -188,8 +188,9 @@ def create_app(maps_dir: Path, fetch: Optional[Fetch] = None, token_secret: Opti
             "x": round(result.x, 3), "y": round(result.y, 3), "z": round(result.z, 3),
             "heading_deg": round(result.heading_deg, 2), "pitch_deg": round(result.pitch_deg, 2),
             "inliers": result.inliers, "sigma_m": round(result.sigma_m, 3),
-            # The field of view the answer was worked out with. A phone that did not send one can send this back next time.
-            "fov_h_deg": round(result.fov_h_deg, 1),
+            # The field of view the answer was worked out with, and whether this picture could tell (always true when
+            # the phone said). A phone that did not send one collects the sure figures and sends their middle value back.
+            "fov_h_deg": round(result.fov_h_deg, 1), "fov_sure": result.fov_sure,
             "t_capture_ms": req.t_capture_ms,
             "took_ms": int(round((time.perf_counter() - started) * 1000)),
         }

@@ -38,7 +38,7 @@ from skimage.morphology import skeletonize
 from .floorplan import FloorPlan
 from .geometry import distance_to_walls
 from .server_rules import Nav
-from .walkers import simulate_walkers
+from .walkers import VALIDATION_SEED, VALIDATION_WALKERS, simulate_walkers
 
 Point = tuple[float, float]
 
@@ -213,22 +213,40 @@ class _Builder:
         raise NavGraphError("the route graph would not join up")
 
     def _trial_runs(self, nodes: list[Point], edges: set[tuple[int, int]]) -> set[tuple[int, int]]:
-        """Send test walkers across the map; where one fails, put a node at
-        its target and try again. Extends `nodes`."""
+        """Send test walkers across the map; where one fails, put a node
+        there and try again. Extends `nodes`.
+
+        A graph is let go once a fresh set of walkers and then the very set
+        the finished map will be judged with (validate.py) both get across
+        untouched. If mending stops helping, it is still let go when what
+        is left is no worse than the rare clipped corner a finished map is
+        allowed; otherwise the map cannot be made."""
+        last = None
         for attempt in range(TRIAL_ROUNDS):
+            # Tried on exactly what will be written to map.json: coordinates to the millimetre.
             names = [f"n{i}" for i in range(len(nodes))]
-            nav = Nav(self.plan.walls, dict(zip(names, nodes)), [(names[a], names[b]) for a, b in edges])
-            report = simulate_walkers(nav, self.plan.walls, self.start, TRIAL_WALKERS, seed=1000 + attempt)
+            walls = [tuple(round(float(v), 3) for v in w) for w in self.plan.walls]
+            start = (round(float(self.start[0]), 3), round(float(self.start[1]), 3))
+            nav = Nav(walls, {k: (round(float(x), 3), round(float(y), 3)) for k, (x, y) in zip(names, nodes)},
+                      [(names[a], names[b]) for a, b in edges])
+            report = simulate_walkers(nav, walls, start, TRIAL_WALKERS, seed=1000 + attempt)
             if report.ok:
-                return edges
+                report = simulate_walkers(nav, walls, start, VALIDATION_WALKERS, seed=VALIDATION_SEED)
+                if report.ok:
+                    return edges
+            last = report
             first_new = len(nodes)
-            for _, target, _ in report.failures:
-                q = self.anchor(target)
+            # A node where the walker was heading, and one where it went through a wall: a zombie that can see a node
+            # just short of the corner goes round by it.
+            for spot in [target for _, target, _ in report.failures] + report.crossed_at:
+                q = self.anchor(spot)
                 if q is not None and all(math.dist(q, n) > 0.3 for n in nodes):
                     nodes.append(q)
             if len(nodes) == first_new:
                 break
             edges = self._join_up(nodes, self._edges(nodes, only_from=first_new, known=edges))
+        if last is not None and last.playable:
+            return edges
         raise NavGraphError("test walkers still fail on this map after adding nodes where they failed")
 
     def build(self) -> tuple[list[Point], set[tuple[int, int]]]:

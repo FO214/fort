@@ -93,6 +93,102 @@ def path_breaks(result: SfmResult, factor: float = 6.0) -> list[int]:
     return [int(i) for i in order[:-1][(gap <= 2) & (step > factor * max(usual, 1e-12))]]
 
 
+MIN_FRAME_OBSERVATIONS = 30    # a frame holding on to the model by fewer points than this is not trusted
+CUT_SHARED = 20                # two frames in a row sharing fewer points than this are not tied to each other
+CUT_TRIM_FRAMES = 7            # frames left out either side of such a place: a little over two seconds of the walk
+
+
+def _without(result: SfmResult, stray: np.ndarray) -> SfmResult:
+    keep = ~stray[result.obs_frame]
+    return SfmResult(**{**{k: getattr(result, k) for k in result.__dataclass_fields__}, "registered": result.registered & ~stray,
+                        "obs_point": result.obs_point[keep], "obs_frame": result.obs_frame[keep],
+                        "obs_keypoint": result.obs_keypoint[keep]})
+
+
+def shared_with_next(result: SfmResult) -> tuple[np.ndarray, np.ndarray]:
+    """The registered frames in order, and for each but the last how many
+    points it shares with the one after it."""
+    n = len(result.registered)
+    order = np.flatnonzero(result.registered)
+    pos_of = np.full(n, -1)
+    pos_of[order] = np.arange(len(order))
+    pos = pos_of[result.obs_frame]
+    seen = pos >= 0
+    pos, point = pos[seen], result.obs_point[seen]
+    by = np.lexsort((pos, point))
+    p_sorted, f_sorted = point[by], pos[by]
+    together = (p_sorted[1:] == p_sorted[:-1]) & (f_sorted[1:] == f_sorted[:-1] + 1)
+    return order, np.bincount(f_sorted[:-1][together], minlength=len(order))[:max(len(order) - 1, 0)]
+
+
+def _beside_cuts(result: SfmResult) -> np.ndarray:
+    """Frames next to a place where the film was "cut".
+
+    A walk is one continuous film, so two frames in a row always show much
+    of the same things. Where two registered frames in a row share (almost)
+    no points, the model is not tied together across that place, and the
+    frames beside it hang from the rest by one end, like a branch. Measured
+    on a generated office: the seven frames after such a cut were placed up
+    to 1.3 m and 25 degrees out, the error shrinking with distance from the
+    cut, while every other frame of the scan was within centimetres; and a
+    phone later standing there was told, with confidence, that it was a
+    metre from where it stood.
+
+    Nothing inside the model says which side of a cut hangs, or how far in
+    the damage goes. So a little over two seconds of frames either side is
+    left out. That costs some coverage near the cut (walls there may be
+    less complete) and buys not being confidently wrong there."""
+    stray = np.zeros(len(result.registered), bool)
+    order, shared = shared_with_next(result)
+    for k in np.flatnonzero(shared < CUT_SHARED):
+        stray[order[max(0, k + 1 - CUT_TRIM_FRAMES):k + 1 + CUT_TRIM_FRAMES]] = True
+    return stray
+
+
+def drop_strays(result: SfmResult, factor: float = 6.0) -> tuple[SfmResult, list[int]]:
+    """Take out frames that were placed badly, and say which.
+
+    Structure from motion sometimes places a frame, or a few in a row, on
+    too little evidence. Left in, those cameras skew the floor plan (their
+    sight lines are cast from the wrong place), the scale, and the
+    positioning database, which then gives confident wrong answers in that
+    part of the building. Three kinds are taken out:
+
+    * a frame that sees too few of the model's points to be believed;
+    * a frame that jumps away from the one before it and back to the one
+      after it, while those two sit a normal step apart;
+    * the frames either side of a place where two frames in a row share
+      nothing (see `_beside_cuts`).
+
+    The points only those frames saw go with them. A reconstruction that
+    has really come apart (the path jumps and stays jumped) is not mended
+    here: that is `require_sound`'s to refuse."""
+    n = len(result.registered)
+    seen = np.bincount(result.obs_frame, minlength=n)
+    stray = result.registered & (seen < MIN_FRAME_OBSERVATIONS)
+
+    order = np.flatnonzero(result.registered)
+    if len(order) >= 8:
+        gap = np.diff(order)
+        step = np.linalg.norm(np.diff(result.centres[order], axis=0), axis=1) / gap
+        usual = float(np.percentile(step[gap <= 2], 75)) if (gap <= 2).any() else float(np.percentile(step, 75))
+        limit = factor * max(usual, 1e-12)
+        for k in range(1, len(order) - 1):
+            before, here, after = order[k - 1], order[k], order[k + 1]
+            if after - before > 4:
+                continue
+            across = float(np.linalg.norm(result.centres[after] - result.centres[before])) / (after - before)
+            if step[k - 1] > limit and step[k] > limit and across <= limit:
+                stray[here] = True
+
+    cleaned = _without(result, stray) if stray.any() else result
+    hanging = _beside_cuts(cleaned)
+    if hanging.any():
+        stray |= hanging
+        cleaned = _without(result, stray)
+    return cleaned, [int(i) for i in np.flatnonzero(stray)]
+
+
 def _options(threads: int) -> pycolmap.IncrementalPipelineOptions:
     opts = pycolmap.IncrementalPipelineOptions()
     opts.num_threads = threads

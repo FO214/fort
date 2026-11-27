@@ -249,10 +249,12 @@ as in section 2. `prior` is where the app already thinks it is; the service
 may use it to narrow the search and must not trust it blindly.
 
 `fov_h_deg`, if sent, is used as given. If it is not, the service assumes the
-picture is framed like the scan was, tries wider and narrower as well, and
-tunes the best on the matches. Its answer says which field of view it used;
-the app collects those figures and, once it has a handful, sends their
-middle value back as `fov_h_deg`.
+picture is framed like the scan was and tries wider and narrower as well:
+the right one makes the most matches agree. Its answer says which field of
+view it used, and `fov_sure` says whether the picture could tell (facing one
+flat wall, a longer lens and standing further back look alike, and the
+scan's framing is then kept). The app collects the sure figures and, once it
+has a handful, sends their middle value back as `fov_h_deg`.
 
 Answer when it worked:
 
@@ -261,7 +263,7 @@ Answer when it worked:
   "ok": true,
   "x": 3.42, "y": 2.11, "z": 1.33,
   "heading_deg": 87.5, "pitch_deg": -4.0,
-  "inliers": 96, "sigma_m": 0.15, "fov_h_deg": 68.0,
+  "inliers": 96, "sigma_m": 0.15, "fov_h_deg": 68.0, "fov_sure": true,
   "t_capture_ms": 1732701234567, "took_ms": 180
 }
 ```

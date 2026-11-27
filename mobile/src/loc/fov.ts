@@ -4,8 +4,8 @@
  * To turn a picture into a position the positioning service has to know how
  * wide the camera sees. Phones mostly cannot say, for stills. So the service
  * works it out from each picture and says what it found (`fov_h_deg` in its
- * answer); one picture's figure can be a few degrees out, the middle of
- * several is good. This remembers the figures from confident answers and,
+ * answer, and `fov_sure` when the picture could really tell); one picture's
+ * figure can be a few degrees out, the middle of several is good. This remembers the figures from confident answers and,
  * once there are enough, offers their middle value as a hint to send back,
  * which makes every later answer steadier and quicker.
  *

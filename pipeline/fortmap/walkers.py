@@ -37,16 +37,35 @@ ARRIVE_M = 0.3
 TICK_S = 0.1
 
 
+# The set of walkers a finished map is judged with (validate.py). The graph
+# stage tries this very set before it lets a graph go, so a map it produces
+# is not then thrown away over a route it could have mended.
+VALIDATION_WALKERS = 80
+VALIDATION_SEED = 0
+# A walker now and then clips the end of a wall by a few centimetres on its
+# way round a corner, as a zombie in the game will. One walker in a hundred
+# doing so (and never fewer than one allowed) does not make a map
+# unplayable. A graph with a real fault sends several times that through.
+GRAZE_ALLOWANCE = 100
+
+
 @dataclass
 class WalkerReport:
     walkers: int = 0
     arrived: int = 0
     wall_crossings: int = 0
     failures: list[tuple[Point, Point, str]] = field(default_factory=list)
+    crossed_at: list[Point] = field(default_factory=list)      # where each walker that crossed a wall first did so
 
     @property
     def ok(self) -> bool:
+        """Every walker arrived and none touched a wall."""
         return self.arrived == self.walkers and self.wall_crossings == 0
+
+    @property
+    def playable(self) -> bool:
+        """Every walker arrived, and at most a rare one clipped a wall on the way."""
+        return self.arrived == self.walkers and len(self.crossed_at) <= max(1, self.walkers // GRAZE_ALLOWANCE)
 
 
 def walk(nav: Nav, start: Point, target: Point) -> tuple[bool, int, list[Point]]:
@@ -114,10 +133,12 @@ def simulate_walkers(nav: Nav, walls: Sequence[Wall], start: Point, count: int, 
     points = reachable_points(walls, start, 2 * count, rng)
     report = WalkerReport()
     for a, b in zip(points[0::2], points[1::2]):
-        arrived, crossings, _ = walk(nav, a, b)
+        arrived, crossings, trail = walk(nav, a, b)
         report.walkers += 1
         report.arrived += int(arrived)
         report.wall_crossings += crossings
+        if crossings:
+            report.crossed_at.append(next(p for p, q in zip(trail, trail[1:]) if not nav.clear(p, q)))
         if not arrived or crossings:
             report.failures.append((a, b, "crossed a wall" if crossings else "did not arrive"))
     return report

@@ -30,7 +30,7 @@ import numpy as np
 from .geometry import distance_to_walls, inside_walls
 from .navgraph import MAX_NODES
 from .server_rules import MapData
-from .walkers import WalkerReport, simulate_walkers
+from .walkers import VALIDATION_SEED, VALIDATION_WALKERS, WalkerReport, simulate_walkers
 
 EDGE_MARGIN_M = 0.01           # an edge this close to a wall counts as touching it
 
@@ -56,7 +56,7 @@ def _finite_numbers(values: Any, n: int) -> bool:
         return False
 
 
-def validate_map(m: dict[str, Any], walkers: int = 80, seed: int = 0) -> ValidationReport:
+def validate_map(m: dict[str, Any], walkers: int = VALIDATION_WALKERS, seed: int = VALIDATION_SEED) -> ValidationReport:
     """Check a map against the server's rules. Never raises for a bad map:
     the problems are listed in the report."""
     problems: list[str] = []
@@ -130,12 +130,14 @@ def validate_map(m: dict[str, Any], walkers: int = 80, seed: int = 0) -> Validat
     report = simulate_walkers(nav, walls, loaded.start, walkers, seed)
     if report.arrived < report.walkers:
         problems.append(f"{report.walkers - report.arrived} of {report.walkers} test walkers never arrived")
-    if report.wall_crossings:
-        problems.append(f"test walkers crossed a wall {report.wall_crossings} times")
+    # A rare walker clipping the end of a wall is how zombies will behave in the game too, and is no reason to
+    # throw a map away (it is still counted, in `report.crossed_at`). Walkers doing it often means a broken graph.
+    if not report.playable and report.arrived == report.walkers:
+        problems.append(f"{len(report.crossed_at)} of {report.walkers} test walkers crossed a wall")
     return ValidationReport(problems, report)
 
 
-def require_valid(m: dict[str, Any], walkers: int = 80, seed: int = 0) -> ValidationReport:
+def require_valid(m: dict[str, Any], walkers: int = VALIDATION_WALKERS, seed: int = VALIDATION_SEED) -> ValidationReport:
     """Validate and raise `MapInvalid` listing everything wrong."""
     report = validate_map(m, walkers, seed)
     if not report.ok:

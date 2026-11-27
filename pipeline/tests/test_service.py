@@ -62,8 +62,8 @@ def test_localize_answers_as_the_contract_says(client: TestClient, house: Built,
     r = client.post("/localize", json=body)
     assert r.status_code == 200
     a = r.json()
-    assert set(a) == {"ok", "x", "y", "z", "heading_deg", "pitch_deg", "inliers", "sigma_m", "fov_h_deg", "t_capture_ms", "took_ms"}
-    assert a["fov_h_deg"] == 68.0                                       # told, so used as given
+    assert set(a) == {"ok", "x", "y", "z", "heading_deg", "pitch_deg", "inliers", "sigma_m", "fov_h_deg", "fov_sure", "t_capture_ms", "took_ms"}
+    assert a["fov_h_deg"] == 68.0 and a["fov_sure"] is True             # told, so used as given
     assert a["ok"] is True and a["t_capture_ms"] == 1732701234567
     assert isinstance(a["inliers"], int) and isinstance(a["took_ms"], int) and a["took_ms"] < 2000
     rigid = house.align.rigid()

@@ -33,7 +33,7 @@ from .navgraph import build_layout
 from .pairs import loop_pairs, match_pairs, sequential_pairs
 from .preview import draw_preview
 from .scan import Scan, load_scan
-from .sfm import SfmError, SfmResult, require_sound, run_sfm
+from .sfm import SfmError, SfmResult, drop_strays, require_sound, run_sfm
 from .validate import require_valid
 
 Progress = Callable[[str, float], None]
@@ -129,6 +129,11 @@ def run_pipeline(scan_dir: Path, out_dir: Path, map_id: Optional[str] = None, wo
         require_sound(sfm)
         slow_times.write_text(json.dumps({k: timings[k] for k in ("features", "matching", "sfm")}))
         key_file.write_text(key)
+    # A frame placed metres from its neighbours on the strength of a few chance matches is taken out before
+    # anything is measured from it. (The cache holds the reconstruction as it came, so this runs either way.)
+    sfm, strays = drop_strays(sfm)
+    if strays:
+        print(f"left out {len(strays)} badly placed frame(s): {strays[:10]}")
     registered = int(sfm.registered.sum())
     if registered < MIN_REGISTERED_SHARE * len(scan.frames):
         raise SfmError(f"only {registered} of {len(scan.frames)} frames could be placed; the scan does not hang together")
@@ -165,7 +170,7 @@ def run_pipeline(scan_dir: Path, out_dir: Path, map_id: Optional[str] = None, wo
         progress("done", 1.0)
 
     report = {
-        "map_id": map_id, "frames": len(scan.frames), "registered": registered, "points": int(len(sfm.points)),
+        "map_id": map_id, "frames": len(scan.frames), "registered": registered, "left_out": strays, "points": int(len(sfm.points)),
         "landmarks": int(len(db.xyz)), "focal_px": sfm.focal, "scale": lev.scale, "scale_source": lev.scale_source,
         "scale_confidence": lev.scale_confidence, "up_source": lev.up_source, "step_ratio": lev.step_ratio,
         "timings_s": timings, "total_s": round(sum(timings.values()), 2), "cached_sfm": cached,

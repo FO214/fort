@@ -28,9 +28,12 @@ the map's own accuracy.
 The camera's field of view matters: with the wrong one every distance comes
 out wrong. A phone that knows its field of view sends it. One that does not
 (most, for stills) is assumed to frame like the scan did, and wider and
-narrower lenses are tried as well; the best is then tuned on the matches
-themselves. The answer says which field of view was used, so the phone can
-send it back as a hint from then on.
+narrower lenses are tried as well: the right one makes the most matches
+agree. A camera facing one flat wall cannot tell a long lens from standing
+further back, so the scan's framing stands unless another is clearly
+better, and the answer says both which field of view was used and whether
+the picture could tell (`fov_sure`). The phone collects the sure figures
+and sends their middle value back as a hint from then on.
 
 If a map has been rescaled after it was built (`loc.scale` in map.json is
 not 1), the landmark positions are multiplied by that factor on loading, so
@@ -64,12 +67,11 @@ HEIGHT_RANGE_M = (0.5, 2.2)
 MAX_TILT_FROM_GRAVITY_DEG = 20.0
 NEAR_WALKABLE_M = 0.5
 SWEEP_FOV_DEG = (50.0, 58.0, 66.0, 74.0, 82.0)
-# With no field of view from the phone: the scan's focal length first, then these multiples of it.
-FOCAL_TRIES = (1.0, 0.87, 1.15, 0.76, 1.32)
-FOCAL_SWITCH_GAIN = 1.15       # another focal length must win this many times the inliers to replace the expected one
-FOCAL_TUNE_SPAN = 0.08         # the chosen focal length is then tuned within this share either side
-FOCAL_TUNE_MIN_INLIERS = 30
-FOCAL_TUNE_MIN_DEPTH_SPREAD = 0.15   # a flat scene seen square-on cannot tell a long lens from standing further back
+# With no field of view from the phone: the scan's focal length first, then steps of a tenth either side of it,
+# out to a field of view about two thirds and one and a half times the scan's.
+FOCAL_TRIES = tuple(1.1 ** k for k in (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5))
+FOCAL_CLEARLY_BETTER = 1.03    # another focal length must win this many times the matches to replace the expected one
+FOCAL_TUNE_SPAN = 0.06         # the chosen focal length is then tuned within this share either side
 SIGMA_SCALE = 3.0              # measured: formal uncertainty understates the real error by about this much
 SIGMA_FLOOR_M = 0.02
 BRUTE_FORCE_LIMIT = 30_000     # landmark subsets up to this size are matched exactly
@@ -89,6 +91,7 @@ class LocResult:
     sigma_m: float = 0.0
     fov_h_deg: float = 0.0        # the horizontal field of view the answer was worked out with
     fov_estimated: bool = False   # True when the service worked it out rather than being told
+    fov_sure: bool = False        # whether this picture could tell a long lens from standing further back (always, if told)
     timings_ms: dict[str, float] = field(default_factory=dict)
 
 
@@ -188,30 +191,52 @@ class Localizer:
             return None
         return self._polish(pts2d, pts3d, focal, size, rvec, tvec, inl.ravel())
 
-    def _tune_focal(self, pose: _Pose, pts2d: np.ndarray, pts3d: np.ndarray, size: tuple[int, int]) -> _Pose:
-        """Tune the focal length on the agreeing matches: the one that lets a
-        pose fit them most tightly. Left alone when the matches cannot tell
-        (too few, or all at much the same distance)."""
-        if len(pose.inliers) < FOCAL_TUNE_MIN_INLIERS:
-            return pose
+    def _misfit(self, pose: _Pose, pts2d: np.ndarray, pts3d: np.ndarray, size: tuple[int, int], focal: float) -> float:
+        """How badly the agreeing matches fit if the focal length were
+        `focal`: root-mean-square pixel error after the pose has been
+        allowed to adjust to it."""
         obj, img = pts3d[pose.inliers], pts2d[pose.inliers]
-        depth = (pose.R_cw @ obj.T + pose.t.reshape(3, 1))[2]
-        if float(np.std(depth)) < FOCAL_TUNE_MIN_DEPTH_SPREAD * float(np.mean(depth)):
-            return pose
-        rvec0, tvec0 = cv2.Rodrigues(pose.R_cw)[0], pose.t.reshape(3, 1).copy()
+        K, dist = self._camera(focal, size)
+        rvec, tvec = cv2.solvePnPRefineLM(obj, img, K, dist, cv2.Rodrigues(pose.R_cw)[0], pose.t.reshape(3, 1).copy())
+        proj, _ = cv2.projectPoints(obj, rvec, tvec, K, dist)
+        return float(np.sqrt(np.mean(np.sum((proj.reshape(-1, 2) - img) ** 2, axis=1))))
 
-        def misfit(focal: float) -> float:
-            K, dist = self._camera(focal, size)
-            rvec, tvec = cv2.solvePnPRefineLM(obj, img, K, dist, rvec0.copy(), tvec0.copy())
-            proj, _ = cv2.projectPoints(obj, rvec, tvec, K, dist)
-            return float(np.sqrt(np.mean(np.sum((proj.reshape(-1, 2) - img) ** 2, axis=1))))
-
+    def _tune_focal(self, pose: _Pose, pts2d: np.ndarray, pts3d: np.ndarray, size: tuple[int, int]) -> _Pose:
+        """Tune the focal length a little on the agreeing matches: the one
+        that lets a pose fit them most tightly. Kept only if the fit really
+        is tighter and no match stops agreeing."""
         lo, hi = pose.focal * (1.0 - FOCAL_TUNE_SPAN), pose.focal * (1.0 + FOCAL_TUNE_SPAN)
-        found = minimize_scalar(misfit, bounds=(lo, hi), method="bounded", options={"xatol": pose.focal * 0.002, "maxiter": 24})
-        if not found.success or misfit(float(found.x)) >= misfit(pose.focal):
+        found = minimize_scalar(lambda f: self._misfit(pose, pts2d, pts3d, size, float(f)), bounds=(lo, hi), method="bounded",
+                                options={"xatol": pose.focal * 0.002, "maxiter": 20})
+        focal = float(found.x)
+        if not found.success or self._misfit(pose, pts2d, pts3d, size, focal) >= self._misfit(pose, pts2d, pts3d, size, pose.focal):
             return pose
-        tuned = self._polish(pts2d, pts3d, float(found.x), size, rvec0, tvec0, pose.inliers)
+        tuned = self._polish(pts2d, pts3d, focal, size, cv2.Rodrigues(pose.R_cw)[0], pose.t.reshape(3, 1).copy(), pose.inliers)
         return tuned if tuned is not None and len(tuned.inliers) >= len(pose.inliers) else pose
+
+    def _find_focal(self, tries: list[Optional[_Pose]], pts2d: np.ndarray, pts3d: np.ndarray, size: tuple[int, int]) -> tuple[Optional[_Pose], bool]:
+        """Nobody said how wide the camera sees. `tries` are the answers got
+        by assuming each focal length of FOCAL_TRIES in turn (None where
+        there was no answer), the scan's own first.
+
+        The right focal length makes the most matches agree. But a camera
+        facing one flat wall cannot tell a long lens from standing further
+        back: every focal length then fits about as well. So the scan's own
+        is kept unless another is clearly better, and the second value
+        returned says whether the picture could tell at all. A caller
+        collecting figures to learn a camera's field of view should count
+        only the sure ones."""
+        got = [p for p in tries if p is not None]
+        if not got:
+            return None, False
+        expected = tries[0]
+        winner = max(got, key=lambda p: len(p.inliers))
+        if expected is not None and len(winner.inliers) < FOCAL_CLEARLY_BETTER * len(expected.inliers):
+            # Nothing beats the scan's own framing clearly. Sure only if it, in turn, clearly beats its neighbours.
+            near = [p for p in tries[1:3] if p is not None]
+            sure = len(near) == 2 and all(len(expected.inliers) >= FOCAL_CLEARLY_BETTER * len(p.inliers) for p in near)
+            return self._tune_focal(expected, pts2d, pts3d, size), sure
+        return self._tune_focal(winner, pts2d, pts3d, size), True
 
     def _sigma(self, pose: _Pose, pts2d: np.ndarray, pts3d: np.ndarray, size: tuple[int, int]) -> float:
         """Horizontal position uncertainty from how tightly the inliers
@@ -302,17 +327,14 @@ class Localizer:
                 continue
             t1 = time.perf_counter()
             pts2d, pts3d = kp[qi], self.xyz[li]
+            tries = [self._solve(pts2d, pts3d, f, size) for f in focals]
             best: Optional[_Pose] = None
-            for i, f in enumerate(focals):
-                pose = self._solve(pts2d, pts3d, f, size)
-                if pose is None:
-                    continue
-                # The first focal length is the expected one: another has to be clearly better to replace it.
-                need = len(best.inliers) * (FOCAL_SWITCH_GAIN if expected and best.focal == focals[0] else 1.0) if best else -1
-                if len(pose.inliers) > need:
-                    best = pose
-            if best is not None and not told:
-                best = self._tune_focal(best, pts2d, pts3d, size)
+            sure = told
+            if expected:
+                best, sure = self._find_focal(tries, pts2d, pts3d, size)
+            else:
+                got = [p for p in tries if p is not None]
+                best = max(got, key=lambda p: len(p.inliers)) if got else None
             timings["pose"] = timings.get("pose", 0.0) + (time.perf_counter() - t1) * 1000
             if best is None or len(best.inliers) < MIN_INLIERS or len(best.inliers) < MIN_INLIER_SHARE * len(qi):
                 continue
@@ -328,7 +350,7 @@ class Localizer:
                 pitch_deg=float(math.degrees(math.asin(max(-1.0, min(1.0, forward[2]))))),
                 inliers=int(len(best.inliers)), matches=int(len(qi)),
                 sigma_m=float(self._sigma(best, pts2d, pts3d, size)),
-                fov_h_deg=float(math.degrees(2.0 * math.atan(size[0] / 2.0 / best.focal))), fov_estimated=not told,
+                fov_h_deg=float(math.degrees(2.0 * math.atan(size[0] / 2.0 / best.focal))), fov_estimated=not told, fov_sure=bool(sure),
                 timings_ms=timings,
             )
         return LocResult(False, reason, matches=n_matches, timings_ms=timings)

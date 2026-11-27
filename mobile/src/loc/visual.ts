@@ -39,6 +39,8 @@ interface Answer {
   ok: boolean; reason?: string;
   x?: number; y?: number; z?: number; heading_deg?: number; pitch_deg?: number; inliers?: number; sigma_m?: number; took_ms?: number;
   fov_h_deg?: number;
+  /** Whether the picture could tell its field of view (a flat wall seen square-on cannot). */
+  fov_sure?: boolean;
 }
 
 /** Things only the phone knows about its camera, if it knows them. A test sets these for its simulated camera. */
@@ -96,7 +98,7 @@ export async function localiseOnce(): Promise<boolean> {
   if (useStore.getState().map?.id !== st.map.id) return false;
   locDebug.placed++; locDebug.lastReason = ''; locDebug.lastSigma = answer.sigma_m ?? 0; locDebug.lastInliers = answer.inliers ?? 0;
   // A figure the service worked out by itself is one more vote; one we told it is not news.
-  if (known.fov_h_deg == null && guess == null) fov.add(answer.fov_h_deg, answer.inliers ?? 0);
+  if (known.fov_h_deg == null && guess == null && answer.fov_sure !== false) fov.add(answer.fov_h_deg, answer.inliers ?? 0);
   locDebug.fov = fov.learnt ?? 0;
   const fix = toMap(answer.x, answer.y, answer.sigma_m ?? 0.3, k);
   tracking.onVisual({ k: 'visual', x: fix.x, y: fix.y, sigma: fix.sigma, heading: answer.heading_deg, at: takenAt });
