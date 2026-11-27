@@ -153,6 +153,12 @@ hands the scan to the mapping pipeline (`../pipeline`); a few minutes later
 the map appears in **My maps** with its floor plan, where you can rename it
 or correct its size. The host of a mission then picks it in the lobby.
 
+**Import a capture** (`src/scan/importCapture.ts`), from the same briefing:
+instead of filming, choose a zip exported from a LiDAR scanning app
+(Polycam's raw data, 3D Scanner App's all data). It is uploaded as it is
+and the pipeline does the rest; a map made this way has its true size
+without anyone measuring a doorway.
+
 ## Layout
 
 ```
@@ -315,8 +321,10 @@ sequence with `?deploy=skip` unless they are about it.
 `e2e/maps.spec.ts` covers accounts and maps: signing in, a scan being
 processed and then playable, renaming and resizing a map, the scan flow
 itself (a real recording from the test camera, cut into clips, uploaded
-through a dropped connection), and a mission on a scanned map where walls
-hide zombies and stop bullets.
+through a dropped connection), importing a LiDAR capture (the wrong kind
+of file refused, a dropped connection, the archive on the server byte for
+byte), and a mission on a scanned map where walls hide zombies and stop
+bullets.
 
 `e2e/positioning.spec.ts` is camera positioning with nothing simulated
 between the camera and the map. It needs the mapping pipeline set up and a
@@ -361,6 +369,10 @@ in those screenshots is a drawn corridor (`e2e/fakeCamera.ts`).
   landscape; and how often real rooms are recognised.
 - **Scanning with a real camera**: that clips record and end cleanly every
   40 seconds, and the upload of real-sized files.
+- **Importing a capture on a phone**: choosing a zip from Files, and sending
+  one of several hundred megabytes (`src/scan/importCapture.ts` reads the
+  file as a blob; if a phone runs short of memory on a very large capture,
+  a streaming upload from `expo-file-system` is the replacement).
 - **Sign in with Apple**, and the email code, against a real Supabase project.
 - Step detection thresholds (`src/game/steps.ts`) with the phone on the gun.
 - How noisy GPS is in the building.

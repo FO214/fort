@@ -51,7 +51,12 @@ Then fix the one place the old repository's address is written down:
    and add the app's bundle identifier (`app.loonie.mobile` unless you
    change it in `mobile/app.json`) under *Client IDs*. Nothing else is
    needed for sign-in from inside the app.
-5. Collect, from Project Settings:
+5. **File size.** Storage → Settings → *Upload file size limit*. A filmed
+   scan's clips are about 25 MB each, under the free plan's 50 MB. An
+   imported LiDAR capture is one zip of every picture, often several hundred
+   megabytes: to allow those, raise the limit (a paid plan is needed above
+   50 MB), up to the 2 GB the server accepts.
+6. Collect, from Project Settings:
    - API → **Project URL**, the **anon / publishable key**, the
      **service_role / secret key** (keep this one out of the app and out of git);
    - Database → **Connection string**, the *Session pooler* one.
@@ -162,6 +167,14 @@ button reloads, the LED and the motor answer each shot.
 4. Create a mission, pick the map in the lobby, start. Each phone says
    "Finding you" until its camera recognises where it is.
 
+**Or import a LiDAR capture.** On a LiDAR iPhone, scan the place with
+Polycam or 3D Scanner App, export it as a zip with its pictures and camera
+positions (Polycam: *Raw data*; 3D Scanner App: *All data*), then in
+FortIRL: Scan a new map → Import a capture. Such a map has its true size
+from the start. This path has only ever been fed captures written by its
+own tests, never a real export, so treat the first one as an experiment
+and keep the zip.
+
 **Check, and what to do when it is off:**
 
 - *The map fails to build, saying the scan came apart or asking for a
@@ -186,6 +199,7 @@ only for the thing named.
 | Sign-in | the server checking real signed tokens | a Supabase project, Apple, real email |
 | Storage | a local folder | a Supabase bucket (the adapters are thin, and untested) |
 | Mapping pipeline | rendered scans of two generated buildings | video from a phone |
+| LiDAR import | captures the tests write in the two apps' formats | a real export from Polycam or 3D Scanner App |
 | Positioning | rendered pictures, through the app's camera path | a phone camera in a real room |
 | Modal | the code it calls | Modal itself: image build, volume, secret, endpoints |
 | Gaussian splat | its inputs and file writer | a GPU: the training loop has never executed |

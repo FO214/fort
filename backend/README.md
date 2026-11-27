@@ -128,7 +128,9 @@ The HTTP API is listed in `docs/protocols.md`, section 6. In short:
 1. The app signs in (Supabase in production) and sends the token as
    `Authorization: Bearer`.
 2. `POST /scans` describes a scan and gets back one upload link per file.
-   The files go straight to storage, not through this server.
+   The files go straight to storage, not through this server. A scan is
+   either clips filmed in the app, or one `capture.zip` exported from a
+   LiDAR scanning app (up to 2 GB).
 3. `POST /scans/{id}/done` starts the mapping pipeline.
 4. The pipeline reports to `POST /hooks/pipeline`, signed with
    `PIPELINE_HOOK_SECRET`. When it says `playable` the map is saved (after
