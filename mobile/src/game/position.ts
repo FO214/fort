@@ -1,7 +1,12 @@
 /**
  * Where this phone is on the map.
  *
- * GPS is the source of truth. Indoors it is noisy (often 10–30 m) and slow,
+ * On a scanned map the camera is the source of truth: about once a second a
+ * frame is matched against the scan and comes back as a position good to a
+ * few tens of centimetres (`onVisual`). GPS is ignored there. Steps carry the
+ * estimate between fixes exactly as below.
+ *
+ * Everywhere else GPS is the source of truth. Indoors it is noisy (often 10–30 m) and slow,
  * so between fixes the estimate is carried by step tracking: each detected
  * step moves it ~0.7 m along the current heading. Every fix then pulls the
  * estimate toward itself, harder when the fix claims good accuracy and softer
@@ -31,12 +36,22 @@ const START_VAR_M2 = 15 * 15;     // before the first fix we only know "near the
 // slowly for a GPS correction (you probably did not, the estimate just got better).
 const STEP_EASE_S = 0.15;
 const GPS_EASE_S = 1.5;
+// A camera fix is trusted far more than GPS, so its correction is shown sooner.
+const VISUAL_EASE_S = 0.35;
+const MIN_VISUAL_SIGMA_M = 0.1;
+// A camera fix this far from the estimate, when the estimate is already good, is a
+// re-localisation (the player was carried, or the first fix was wrong): jump to it.
+const VISUAL_JUMP_M = 4;
+/** How long the path is remembered, to place a fix that describes a moment ago. */
+const HISTORY_S = 4;
 
 export interface Frame {
   /** Latitude/longitude of map (0, 0); null when the map has no anchor yet. */
   origin: [number, number] | null;
   rotation_deg: number;
   start: [number, number];
+  /** What places the player: GPS (the default), or the camera on a scanned map. */
+  source?: 'gps' | 'visual';
 }
 
 export interface Estimate { x: number; y: number; acc: number; hasFix: boolean }
@@ -58,14 +73,19 @@ export class PositionTracker {
   private stepLagY = 0;
   private gpsLagX = 0;
   private gpsLagY = 0;
+  private visLagX = 0;
+  private visLagY = 0;
   private viewT = 0;
+  /** Where the estimate was, lately: `[t, x, y]`. */
+  private history: [number, number, number][] = [];
 
   /** Call when a mission starts: where the map sits in the real world. */
   setFrame(frame: Frame, t: number): void {
     this.frame = { ...frame };
     this.x = frame.start[0];
     this.y = frame.start[1];
-    this.stepLagX = this.stepLagY = this.gpsLagX = this.gpsLagY = 0;
+    this.stepLagX = this.stepLagY = this.gpsLagX = this.gpsLagY = this.visLagX = this.visLagY = 0;
+    this.history = [];
     this.variance = START_VAR_M2;
     this.hasFix = false;
     this.lastFixT = this.lastT = this.viewT = t;
@@ -76,10 +96,45 @@ export class PositionTracker {
 
   get origin(): [number, number] | null { return this.frame.origin; }
   get rotation(): number { return this.frame.rotation_deg; }
+  /** True on a scanned map: the camera places the player, and GPS is not used. */
+  get visual(): boolean { return this.frame.source === 'visual'; }
+
+  /**
+   * A camera fix: the map position the phone was at when the frame was
+   * taken, `capturedAt` (same clock as `t`), with the service's own 1-sigma
+   * error. The answer arrives a moment late, so whatever the player has
+   * walked since the frame is added back on before it is used.
+   */
+  onVisual(x: number, y: number, sigma: number, t: number, capturedAt = t, snap = false): void {
+    if (!this.visual) return;
+    this.advance(t);
+    const then = this.at(capturedAt);
+    const fx = x + (this.x - then[0]), fy = y + (this.y - then[1]);
+    const r = Math.max(sigma, MIN_VISUAL_SIGMA_M) ** 2;
+    const dx = fx - this.x, dy = fy - this.y;
+    if (!this.hasFix || snap || (Math.hypot(dx, dy) > VISUAL_JUMP_M && this.variance < 4)) {
+      this.x = fx; this.y = fy;
+      this.variance = r;
+      this.hasFix = true;
+      this.lastFixT = t;
+      this.stepLagX = this.stepLagY = this.gpsLagX = this.gpsLagY = this.visLagX = this.visLagY = 0;
+      this.history = [];
+      this.remember(t);
+      return;
+    }
+    const k = this.variance / (this.variance + r);
+    this.ease(t);
+    this.x += dx * k; this.y += dy * k;
+    this.visLagX += dx * k; this.visLagY += dy * k;
+    this.variance *= 1 - k;
+    this.lastFixT = t;
+    this.remember(t);
+  }
 
   /** A GPS fix. `snap` jumps straight to it (tests placing a player). The
    * first fix of a mission always does. */
   onGps(lat: number, lon: number, acc: number, t: number, snap = false): void {
+    if (this.visual) return;
     if (this.frame.origin == null) {
       // The host had no fix when the mission started, so nothing ties the map
       // to the world. Treat this phone's first fix as the start point.
@@ -130,12 +185,14 @@ export class PositionTracker {
     const a = (mapHeading * Math.PI) / 180;
     const sx = Math.sin(a) * STEP_M, sy = Math.cos(a) * STEP_M;
     this.ease(t);
+    this.remember(t);                 // where it was just before this step, for a late camera fix
     this.x += sx;
     this.y += sy;
     this.stepLagX += sx;
     this.stepLagY += sy;
     this.variance += Q_STEP_M2;
     this.lastStepT = t;
+    this.remember(t);
   }
 
   /** Best estimate right now. `acc` is its 1-sigma radius in metres. */
@@ -151,7 +208,7 @@ export class PositionTracker {
   view(t: number): Estimate {
     const e = this.estimate(t);
     this.ease(t);
-    return { ...e, x: e.x - this.stepLagX - this.gpsLagX, y: e.y - this.stepLagY - this.gpsLagY };
+    return { ...e, x: e.x - this.stepLagX - this.gpsLagX - this.visLagX, y: e.y - this.stepLagY - this.gpsLagY - this.visLagY };
   }
 
   /** Let the drawn position catch up for the time that has passed. */
@@ -159,9 +216,25 @@ export class PositionTracker {
     const dt = t - this.viewT;
     if (dt <= 0) return;
     this.viewT = t;
-    const keepStep = Math.exp(-dt / STEP_EASE_S), keepGps = Math.exp(-dt / GPS_EASE_S);
+    const keepStep = Math.exp(-dt / STEP_EASE_S), keepGps = Math.exp(-dt / GPS_EASE_S), keepVis = Math.exp(-dt / VISUAL_EASE_S);
     this.stepLagX *= keepStep; this.stepLagY *= keepStep;
     this.gpsLagX *= keepGps; this.gpsLagY *= keepGps;
+    this.visLagX *= keepVis; this.visLagY *= keepVis;
+  }
+
+  private remember(t: number): void {
+    this.history.push([t, this.x, this.y]);
+    while (this.history.length > 1 && t - this.history[0][0] > HISTORY_S) this.history.shift();
+  }
+
+  /** The estimate as it was at time `t`: the last remembered point at or before it. */
+  private at(t: number): [number, number] {
+    let best: [number, number] = [this.x, this.y];
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      best = [this.history[i][1], this.history[i][2]];
+      if (this.history[i][0] <= t) break;
+    }
+    return best;
   }
 
   private advance(t: number): void {

@@ -11,6 +11,9 @@
 import { angleDiffDeg, deg, norm360 } from './geo';
 
 const COMPASS_TAU_S = 3;          // how quickly the compass corrects attitude drift
+const VISUAL_GAIN = 0.6;          // how much of a camera fix's correction is taken at once
+const VISUAL_SNAP_DEG = 20;       // a camera fix further off than this replaces the heading outright
+const TURN_HISTORY_S = 4;
 const SNAP_DEG = 45;              // further off than this is a jump (calibration), not drift
 const ATTITUDE_STALE_S = 0.5;     // no attitude for this long: fall back to the bare compass
 const PITCH_TAU_S = 0.06;
@@ -45,14 +48,55 @@ export class OrientationTracker {
   private yawVote = -2;
   private turnedYaw = 0;
   private turnedCompass = 0;
+  /** On a scanned map the camera says which way is which, and the compass (which the gun's magnets upset) is ignored. */
+  private visual = false;
+  /** Heading turned through so far, by the motion sensor: `[t, total degrees]`. */
+  private turns: [number, number][] = [];
+  private turnTotal = 0;
+  private lastVisual: number | null = null;
+  private turnAtLastVisual = 0;
 
   reset(): void {
     this.heading = null; this.pitch = 0; this.lastAlpha = null; this.lastAttitudeT = -Infinity;
     this.lastCompass = null; this.yawVote = -2; this.turnedYaw = this.turnedCompass = 0;
+    this.turns = []; this.turnTotal = 0; this.lastVisual = null;
+  }
+
+  /** Switch between compass (GPS maps) and camera (scanned maps) as the source of "which way is north on the map". */
+  setVisual(on: boolean): void {
+    if (on === this.visual) return;
+    this.visual = on;
+    this.heading = null; this.lastCompass = null; this.lastVisual = null;
+  }
+
+  /**
+   * A camera fix: the map heading the camera faced when the frame was taken
+   * (`capturedAt`, same clock as `t`). Whatever the phone has turned since is
+   * added back on. Two fixes in a row also settle which way round this
+   * phone's motion sensor counts.
+   */
+  onVisual(heading: number, t: number, capturedAt = t, snap = false): void {
+    if (!this.visual) return;
+    if (snap) { this.heading = norm360(heading); this.lastVisual = this.heading; this.turnAtLastVisual = this.turnTotal; return; }
+    const turnThen = this.turnAt(capturedAt);
+    const sign = this.yawVote < 0 ? -1 : 1;
+    if (this.lastVisual != null) {
+      const byCamera = angleDiffDeg(heading, this.lastVisual), bySensor = turnThen - this.turnAtLastVisual;
+      if (Math.abs(byCamera) > 15 && Math.abs(bySensor) > 15) {
+        this.yawVote = Math.max(-6, Math.min(6, this.yawVote + (byCamera * bySensor > 0 ? 1 : -1)));
+      }
+    }
+    this.lastVisual = norm360(heading);
+    this.turnAtLastVisual = turnThen;
+    const now = norm360(heading + (this.turnTotal - turnThen) * sign);
+    if (this.heading == null) { this.heading = now; return; }
+    const err = angleDiffDeg(now, this.heading);
+    this.heading = Math.abs(err) > VISUAL_SNAP_DEG ? now : norm360(this.heading + err * VISUAL_GAIN);
   }
 
   /** Compass bearing the camera faces, in degrees. */
   onCompass(bearing: number, t: number): void {
+    if (this.visual) return;
     const b = norm360(bearing);
     if (this.lastCompass != null) this.turnedCompass += angleDiffDeg(b, this.lastCompass);
     const dt = Math.min(Math.max(t - this.lastCompassT, 0), 1);
@@ -78,10 +122,24 @@ export class OrientationTracker {
     if (this.lastAlpha != null && t - this.lastAttitudeT < ATTITUDE_STALE_S) {
       const turned = angleDiffDeg(a, this.lastAlpha);
       this.turnedYaw += turned;
+      this.turnTotal += turned;
       if (this.heading != null) this.heading = norm360(this.heading + turned * (this.yawVote < 0 ? -1 : 1));
     }
+    // Every sample is remembered, turn or no turn, so "how far had it turned at time t" always has an answer.
+    this.turns.push([t, this.turnTotal]);
+    while (this.turns.length > 1 && t - this.turns[0][0] > TURN_HISTORY_S) this.turns.shift();
     this.lastAlpha = a;
     this.lastAttitudeT = t;
+  }
+
+  /** How far the motion sensor had turned in total at time `t`. */
+  private turnAt(t: number): number {
+    let best = this.turnTotal;
+    for (let i = this.turns.length - 1; i >= 0; i--) {
+      best = this.turns[i][1];
+      if (this.turns[i][0] <= t) break;
+    }
+    return best;
   }
 
   /** Tests and the simulator set pitch directly. */

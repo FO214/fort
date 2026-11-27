@@ -18,6 +18,7 @@ class Config:
     dev_auth_secret: str
     supabase_url: Optional[str]
     supabase_jwt_secret: Optional[str]   # only for projects still on the legacy shared secret
+    supabase_anon_key: Optional[str]     # the project's public key; handed to the app so it can sign people in
     # --- accounts, scans and maps
     database_url: Optional[str]          # Postgres (Supabase's). Unset: kept in memory, lost on restart.
     # --- uploaded scans and the pipeline's output
@@ -43,6 +44,7 @@ class Config:
             dev_auth_secret=e("DEV_AUTH_SECRET", "fortirl-dev-only-this-is-not-a-secret"),
             supabase_url=supabase_url.rstrip("/") if supabase_url else None,
             supabase_jwt_secret=e("SUPABASE_JWT_SECRET"),
+            supabase_anon_key=e("SUPABASE_ANON_KEY"),
             database_url=e("DATABASE_URL"),
             storage=e("STORAGE", "supabase" if e("SUPABASE_SERVICE_KEY") else "local"),
             storage_root=e("STORAGE_ROOT", os.path.join(os.getcwd(), "var", "storage")),

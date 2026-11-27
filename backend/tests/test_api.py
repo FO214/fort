@@ -72,7 +72,7 @@ def new_scan(api, who, clips=2, name="Flat"):
 
 
 def test_signing_in_and_the_profile(api):
-    assert api.get("/auth/config").json() == {"mode": "dev", "supabase_url": None, "storage": "local"}
+    assert api.get("/auth/config").json() == {"mode": "dev", "supabase_url": None, "supabase_anon_key": None, "storage": "local"}
     who, uid = sign_in(api, "Ada")
     assert api.get("/me", headers=who).json() == {"id": uid, "name": "Ada", "email": None}
     assert api.patch("/me", headers=who, json={"name": "Ada L"}).json()["name"] == "Ada L"

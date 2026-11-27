@@ -5,7 +5,8 @@
 import { useStore } from '../store';
 import type { GameMode, ServerMsg, Settings } from './types';
 
-type First = { t: 'create'; name: string; settings: Partial<Settings> } | { t: 'join'; code: string; name: string }
+/** `auth`: the signed-in account's token, if there is one. With it the host is offered their own saved maps. */
+type First = { t: 'create'; name: string; settings: Partial<Settings>; auth?: string } | { t: 'join'; code: string; name: string; auth?: string }
   | { t: 'resume'; code: string; player_id: string; token: string };
 
 class NetClient {

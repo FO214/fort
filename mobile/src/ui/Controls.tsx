@@ -28,17 +28,19 @@ export function ToggleRow({ icon, label, detail, value, onChange, testID }: {
 }
 
 /** One choice out of a few, side by side. The chosen one is filled and ticked. */
-export function Segmented<V extends string | number>({ options, value, onChange, testID }: {
-  options: { value: V; label: string }[]; value: V; onChange: (v: V) => void; testID?: string;
+export function Segmented<V extends string | number>({ options, value, onChange, stacked, testID }: {
+  options: { value: V; label: string }[]; value: V; onChange: (v: V) => void;
+  /** One option per line, for more options than fit side by side. */
+  stacked?: boolean; testID?: string;
 }) {
   return (
-    <View style={styles.segments} accessibilityRole="radiogroup" testID={testID}>
+    <View style={[styles.segments, stacked && { flexDirection: 'column' }]} accessibilityRole="radiogroup" testID={testID}>
       {options.map((o) => {
         const on = o.value === value;
         return (
           <Pressable key={String(o.value)} onPress={() => onChange(o.value)} accessibilityRole="radio" accessibilityLabel={o.label}
             aria-checked={on} testID={testID ? `${testID}-${o.value}` : undefined}
-            style={[styles.segment, on && styles.segmentOn]}>
+            style={[styles.segment, on && styles.segmentOn, stacked && { flex: 0, justifyContent: 'flex-start', paddingHorizontal: space[3] }]}>
             {on ? <Icon name="check" size={16} color={colors.brand.amber} /> : null}
             <T v="buttonSmall" c={on ? colors.textPrimary : colors.textSecondary}>{o.label}</T>
           </Pressable>

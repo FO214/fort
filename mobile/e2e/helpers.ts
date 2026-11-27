@@ -7,7 +7,8 @@ import { expect, type Browser, type BrowserContext, type Page } from '@playwrigh
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { installFakeGun } from './fakeGun';
-import { BACKEND } from './playwright.config';
+import * as crypto from 'node:crypto';
+import { BACKEND, HOOK_SECRET } from './playwright.config';
 
 export const OUT = path.join(__dirname, 'output');
 fs.mkdirSync(OUT, { recursive: true });
@@ -44,7 +45,7 @@ declare global {
     __loonieStore?: { getState: () => Record<string, any> };
     __fakeGun?: { plugIn: () => void; press: (which: 'trigger' | 'reload', down: boolean) => void; drop: () => void; writes: number[][]; connected: boolean };
     __loonieZombies?: { latest: () => ZRow[] };
-    __loonieTracking?: { pose: () => Pose; position: { origin: [number, number] | null } };
+    __loonieTracking?: { pose: () => Pose; position: { origin: [number, number] | null }; visual: boolean };
     __loonieAR?: {
       items: { id: number; x: number; y: number; h: number; dist: number; aimed: boolean; clip: 'move' | 'attack' | 'die'; row: number; mirror: boolean; frame: number }[];
       aim: number[]; threats: number[];
@@ -96,6 +97,40 @@ export const dropGun = (page: Page) => page.evaluate(() => window.__fakeGun!.dro
 /** Commands the app has sent to the gun, as byte arrays. */
 export const gunWrites = (page: Page) => page.evaluate(() => window.__fakeGun!.writes.map((w) => [...w]));
 
+export const API = `http://127.0.0.1:${BACKEND}`;
+
+/** The account this phone is signed in to, as the app keeps it. */
+export const accountToken = (page: Page) => page.evaluate(() => {
+  const saved = JSON.parse(window.localStorage.getItem('fortirl.account.v1') ?? 'null') as { token: string } | null;
+  if (!saved) throw new Error('this phone is not signed in');
+  return saved.token;
+});
+
+/**
+ * Put a finished map in a player's account, by doing what the app and the
+ * pipeline do: start a scan, upload its (tiny, fake) clips, say they are up,
+ * then report the map back signed as the pipeline. Returns the map's id.
+ */
+export async function saveScannedMap(token: string, name: string, map: Record<string, unknown>, opts: { stopAt?: 'queued' | 'processing' } = {}): Promise<{ scanId: string; mapId: string }> {
+  const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const ok = async (r: Response) => { if (!r.ok) throw new Error(`${r.url}: ${r.status} ${await r.text()}`); return r.json(); };
+  const made = await ok(await fetch(`${API}/scans`, { method: 'POST', headers: auth, body: JSON.stringify({ name, phone_height_m: 1.35, device: { model: 'e2e' }, clips: [{ duration_s: 30 }] }) }));
+  for (const u of made.uploads as { file: string; url: string; headers: Record<string, string> }[]) {
+    await ok(await fetch(u.url, { method: 'PUT', headers: u.headers, body: u.file.endsWith('.mp4') ? 'not really video' : JSON.stringify({ samples: [] }) }));
+  }
+  const scanId = made.scan.id as string, mapId = made.scan.map_id as string;
+  await ok(await fetch(`${API}/scans/${scanId}/done`, { method: 'POST', headers: auth }));
+  const report = async (body: Record<string, unknown>) => {
+    const raw = JSON.stringify({ scan_id: scanId, ...body });
+    await ok(await fetch(`${API}/hooks/pipeline`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Fort-Signature': crypto.createHmac('sha256', HOOK_SECRET).update(raw).digest('hex') }, body: raw }));
+  };
+  if (opts.stopAt === 'queued') return { scanId, mapId };
+  await report({ status: 'processing', stage: 'camera path', fraction: 0.4 });
+  if (opts.stopAt === 'processing') return { scanId, mapId };
+  await report({ status: 'playable', stage: 'floor plan', fraction: 0.8, map, files: { map: null, loc: null, preview: null, splat: null } });
+  return { scanId, mapId };
+}
+
 /** Host creates a squad; returns the four-letter code. */
 export async function createSquad(host: Phone): Promise<string> {
   await host.page.getByTestId('create').click();
@@ -115,7 +150,8 @@ export async function joinSquad(p: Phone, code: string): Promise<void> {
 export async function intoMission(p: Phone): Promise<void> {
   await expect(p.page.getByTestId('game')).toBeVisible();
   await p.page.setViewportSize(LANDSCAPE);
-  await p.page.waitForFunction(() => !!window.__loonieTracking?.position.origin && !!window.__loonieSim?.at);
+  // A GPS map is ready once it is anchored; a scanned map needs no anchor, the camera places the player.
+  await p.page.waitForFunction(() => { const t = window.__loonieTracking; return !!t && (!!t.position.origin || t.visual) && !!window.__loonieSim?.at; });
   await expect(p.page.getByTestId('hp')).toBeVisible();
 }
 

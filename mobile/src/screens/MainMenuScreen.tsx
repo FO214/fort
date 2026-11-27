@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import { Lockup } from '../brand/Brand';
+import { accessToken, useAccount } from '../account/account';
 import { net } from '../net/client';
 import { APP_VERSION, SettingsSheet } from '../overlays/SettingsSheet';
 import { useStore } from '../store';
@@ -27,6 +28,9 @@ export function MainMenuScreen() {
   const [creating, setCreating] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  // A saved session is picked up quietly, so a signed-in host gets their own maps in the lobby.
+  const initAccount = useAccount((a) => a.init);
+  useEffect(() => { void initAccount(); }, [initAccount, serverUrl]);
 
   // Reopened mid-mission? Pick the session back up, into the same mission state.
   const resuming = !!session && connection !== 'closed';
@@ -48,7 +52,7 @@ export function MainMenuScreen() {
     if (busy || needName()) return;
     setCreating(true);
     setError(null);
-    try { await net.connect(serverUrl, { t: 'create', name: callSign, settings: {} }); setPhase('lobby'); }
+    try { await net.connect(serverUrl, { t: 'create', name: callSign, settings: {}, auth: (await accessToken()) ?? undefined }); setPhase('lobby'); }
     catch (e) { setError((e as Error).message); }
     finally { setCreating(false); }
   };
@@ -78,6 +82,7 @@ export function MainMenuScreen() {
             <Button label={creating ? 'Creating mission' : 'Create mission'} variant="primary" iconRight="forward"
               loading={creating} disabled={resuming} onPress={create} testID="create" />
             <Button label="Join with code" onPress={join} disabled={busy} testID="join" />
+            <Button label="My maps" icon="map" onPress={() => { setError(null); setPhase('maps'); }} disabled={busy} testID="maps-open" />
             <Button label="Settings" onPress={() => setSettings(true)} testID="settings-open" />
           </View>
 

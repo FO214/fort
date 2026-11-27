@@ -35,7 +35,10 @@ export function DeployScreen({ onRotated, onDone }: {
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const gpsAcc = useStore((s) => s.gpsAcc);
-  const sensorError = useStore((s) => s.sensorError);
+  // On a scanned map the camera finds the player; GPS and its errors do not come into it.
+  const scanned = useStore((s) => s.map?.kind === 'scan');
+  const visualFix = useStore((s) => s.visualFixAt > 0);
+  const sensorError = useStore((s) => (s.map?.kind === 'scan' ? null : s.sensorError));
   const [step, setStep] = useState<Step>('mount');
   const [count, setCount] = useState(COUNT_FROM);
   const [offerSkip, setOfferSkip] = useState(false);
@@ -48,7 +51,7 @@ export function DeployScreen({ onRotated, onDone }: {
   useEffect(() => { if (landscape) onRotated(); }, [landscape, onRotated]);
 
   // Position: move on shortly after a fix arrives.
-  const hasFix = gpsAcc != null;
+  const hasFix = scanned ? visualFix : gpsAcc != null;
   useEffect(() => {
     if (at !== 'position') return;
     if (hasFix && !sensorError) {
@@ -68,7 +71,9 @@ export function DeployScreen({ onRotated, onDone }: {
   }, [at, count]);
 
   const stepNo = { rotate: 1, mount: 2, position: 3, countdown: 3 }[at];
-  const gps = sensorError ? { label: sensorError, tone: 'danger' as const, icon: 'location' as const, busy: false }
+  const gps = scanned ? (hasFix ? { label: 'Found you in the scan', tone: 'ok' as const, icon: 'camera' as const, busy: false }
+      : { label: 'Matching the camera to your scan', tone: 'warn' as const, icon: 'camera' as const, busy: true })
+    : sensorError ? { label: sensorError, tone: 'danger' as const, icon: 'location' as const, busy: false }
     : !hasFix ? { label: 'Waiting for location', tone: 'warn' as const, icon: 'location' as const, busy: true }
     : gpsAcc! <= GOOD_GPS_M ? { label: `GPS acquired ±${Math.round(gpsAcc!)} m`, tone: 'ok' as const, icon: 'location' as const, busy: false }
     : { label: `Weak GPS ±${Math.round(gpsAcc!)} m`, tone: 'warn' as const, icon: 'signalWeak' as const, busy: false };
@@ -79,6 +84,7 @@ export function DeployScreen({ onRotated, onDone }: {
     position: {
       title: sensorError ? 'No position' : 'Getting your position',
       body: sensorError ? 'Without location the squad cannot see where you are. Allow it for FortIRL in Settings and try again, or carry on from the start point.'
+        : scanned ? (hasFix ? 'The camera has matched what it sees to your scan.' : 'Point the camera at the room and look around slowly. It is matching what it sees to your scan.')
         : hasFix && gpsAcc! > GOOD_GPS_M ? 'The fix is loose. It tightens as you move; you can start.'
         : 'Hold still for a moment while GPS finds you in the building.',
     },
@@ -106,7 +112,7 @@ export function DeployScreen({ onRotated, onDone }: {
           <StatusChip icon={gps.icon} label={gps.label} tone={gps.tone} busy={gps.busy} style={{ alignSelf: landscape ? 'flex-start' : 'center' }} testID="deploy-gps" />
           {sensorError ? <Button label="Try again" variant="primary" icon="retry" onPress={() => tracking.restart()} testID="deploy-retry" /> : null}
           {sensorError || (offerSkip && !hasFix)
-            ? <Button label="Continue without GPS" onPress={() => setStep('countdown')} testID="deploy-skip-gps" />
+            ? <Button label={scanned ? 'Start anyway' : 'Continue without GPS'} onPress={() => setStep('countdown')} testID="deploy-skip-gps" />
             : null}
         </>
       ) : null}

@@ -32,9 +32,15 @@ export interface MapInfo {
   /** Wall segments `[x1, y1, x2, y2]`. */
   walls: [number, number, number, number][];
   labels: { text: string; x: number; y: number }[];
+  /** `scan`: made from a player's scan; the camera places players on it, not GPS. Absent on an older server. */
+  kind?: 'gps' | 'scan';
+  /** Door openings `[x1, y1, x2, y2]`, for drawing. */
+  doors?: [number, number, number, number][];
 }
 
-export interface MapChoice { id: string; name: string }
+export interface MapChoice { id: string; name: string; kind?: 'gps' | 'scan' }
+/** Where to send camera frames on a scanned map, and the pass for doing so. */
+export interface LocGrant { url: string; token: string }
 
 /** `[id, type, x, y, hp, state, target]` */
 export type ZombieRow = [number, number, number, number, number, number, string | null];
@@ -78,7 +84,9 @@ export type ServerMsg =
   | { t: 'lobby'; code: string; host_id: string; phase: RoomPhase; settings: Settings; players: LobbyPlayer[]; map: MapInfo }
   | { t: 'started'; now: number; map: MapInfo; mission: MissionState;
       /** Server time the run began, and which mode it is. Absent from an older server. */
-      at?: number; mode?: GameMode }
+      at?: number; mode?: GameMode;
+      /** Only on a scanned map with camera positioning set up. */
+      loc?: LocGrant }
   | { t: 'snap'; now: number; ph: MissionPhase; wave: [number, number, number]; hold: [number, number];
       /** Extraction `[progress 0–1, holders needed, ids holding]`. */
       ex: [number, number, string[]]; z: ZombieRow[]; p: PlayerSnap[] }

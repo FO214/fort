@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { FormationMark } from '../brand/Brand';
+import { accessToken } from '../account/account';
 import { net } from '../net/client';
 import { useStore } from '../store';
 import { colors, space } from '../theme';
@@ -28,7 +29,7 @@ export function JoinMissionScreen() {
     if (!complete || joining) return;
     setJoining(true);
     setError(null);
-    try { await net.connect(serverUrl, { t: 'join', code, name: name.trim() || 'Player' }); setPhase('lobby'); }
+    try { await net.connect(serverUrl, { t: 'join', code, name: name.trim() || 'Player', auth: (await accessToken()) ?? undefined }); setPhase('lobby'); }
     catch (e) { setError((e as Error).message); }
     finally { setJoining(false); }
   };

@@ -13,7 +13,7 @@ import { distXY } from '../game/geo';
 import { identityOf } from '../game/identity';
 import { rayReach } from '../game/squadView';
 import { permissionsReady, usePermissions } from '../game/permissions';
-import { OFF_MAP_M, tracking, useTracking } from '../game/tracking';
+import { OFF_MAP_M, clock, tracking, useTracking } from '../game/tracking';
 import { useLandscape } from '../game/useLandscape';
 import { useStayAwake } from '../game/useStayAwake';
 import { net } from '../net/client';
@@ -50,6 +50,8 @@ const REVIVE_RANGE_M = 4;
 const REVIVE_SLACK_CAP_M = 25;
 /** A position estimate looser than this is worth telling the player about. */
 const WEAK_GPS_M = 25;
+/** No camera fix for this long, and the position is only dead reckoning. */
+const VISUAL_STALE_S = 8;
 /** This close to the helicopter, the host is offered "We're here" on the HUD itself. */
 const ARRIVAL_PROMPT_M = 20;
 /**
@@ -258,7 +260,12 @@ export function MatchScreen() {
   if (s.sensorError) hints.push({ id: 'sensor', icon: 'location', label: s.sensorError, tone: 'danger' });
   if (s.error) hints.push({ id: 'server', icon: 'info', label: s.error, tone: 'warn' });
   if (s.gun === 'lost') hints.push({ id: 'gun', icon: 'unpaired', label: 'Gun disconnected. Touch controls are live.', tone: 'danger' });
-  if (!s.sensorError) {
+  const scanned = s.map?.kind === 'scan';
+  if (scanned) {
+    // The camera places the player. Until it has, or when it has not for a while, say what to do about it.
+    if (pose.heading == null || !pose.hasFix) hints.push({ id: 'visual', icon: 'camera', label: 'Finding you. Look around slowly.', tone: 'warn', busy: true });
+    else if (s.loc && clock() - s.visualFixAt > VISUAL_STALE_S) hints.push({ id: 'visual', icon: 'camera', label: 'Position is a guess. Look at a wall or a doorway.', tone: 'warn' });
+  } else if (!s.sensorError) {
     if (pose.heading == null) hints.push({ id: 'compass', icon: 'motion', label: 'Waiting for compass', tone: 'warn', busy: true });
     else if (!pose.hasFix) hints.push({ id: 'gps', icon: 'location', label: 'Waiting for GPS', tone: 'warn', busy: true });
     else if (Math.abs(pose.x) > OFF_MAP_M || Math.abs(pose.y) > OFF_MAP_M) hints.push({ id: 'offmap', icon: 'map', label: `GPS says you are not at ${s.map?.name ?? 'the map'}`, tone: 'warn' });

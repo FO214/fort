@@ -27,9 +27,9 @@ export interface Pose {
   x: number; y: number;
   /** 1-sigma radius of the position estimate, metres. */
   acc: number;
-  /** False until GPS has produced at least one fix this mission. */
+  /** False until GPS (or, on a scanned map, the camera) has produced at least one fix this mission. */
   hasFix: boolean;
-  /** Map heading the camera faces, or null before the compass reports. */
+  /** Map heading the camera faces, or null before the compass (or the camera) reports. */
   heading: number | null;
   pitch: number;
 }
@@ -40,6 +40,7 @@ class Tracking {
   readonly steps = new StepDetector();
   /** Newest raw GPS fix, kept so the host can anchor the map with it. */
   lastFix: { lat: number; lon: number; acc: number; t: number } | null = null;
+  private lastCompass: number | null = null;
   private stop: Stop | null = null;
   private holders = 0;
 
@@ -68,10 +69,21 @@ class Tracking {
   /** A mission started: this is where the map sits in the real world. */
   setFrame(map: MapInfo): void {
     const t = clock();
-    this.position.setFrame({ origin: map.origin, rotation_deg: map.rotation_deg, start: map.start }, t);
+    const visual = map.kind === 'scan';
+    this.position.setFrame({ origin: visual ? null : map.origin, rotation_deg: visual ? 0 : map.rotation_deg, start: map.start, source: visual ? 'visual' : 'gps' }, t);
+    this.orientation.setVisual(visual);
+    if (visual) return;                               // nothing from GPS or the compass carries over
     const f = this.lastFix;
     if (f && t - f.t < FRESH_FIX_S) this.position.onGps(f.lat, f.lon, f.acc, t);
+    // Back on a GPS map: the compass has been reporting all along; take its newest word at once.
+    if (this.lastCompass != null) this.orientation.onCompass(this.lastCompass, t);
   }
+
+  /** True on a scanned map, where the camera places the player. */
+  get visual(): boolean { return this.position.visual; }
+
+  /** Feed a camera fix in from the localisation loop (src/loc), or from a test. */
+  onVisual(e: Extract<SensorEvent, { k: 'visual' }>): void { this.handle(e); }
 
   /** The gun just fired; do not mistake the jolt for a step. */
   noteShot(): void { this.steps.mute(clock() + SHOT_MUTE_S); }
@@ -104,9 +116,20 @@ class Tracking {
         return;
       }
       case 'compass':
-        if (this.orientation.get().heading == null) useStore.getState().setHasCompass(true);
+        this.lastCompass = e.bearing;
+        if (!this.visual && this.orientation.get().heading == null) useStore.getState().setHasCompass(true);
         this.orientation.onCompass(e.bearing, t);
         return;
+      case 'visual': {
+        const at = e.at ?? t;
+        if (e.x != null && e.y != null && this.visual) {
+          this.position.onVisual(e.x, e.y, e.sigma ?? 0.2, t, at, e.snap);
+          // Screens show "finding you" until the first fix, and "a guess" when fixes stop; tell them about once a second.
+          if (t - useStore.getState().visualFixAt >= 1 || useStore.getState().visualFixAt === 0) useStore.getState().setVisualFixAt(t);
+        }
+        if (e.heading != null) this.orientation.onVisual(e.heading, t, at, e.snap);
+        return;
+      }
       case 'attitude':
         this.orientation.onAttitude(e.alpha, e.beta, e.gamma, t);
         return;
@@ -170,10 +193,16 @@ export interface SimMapHandle extends SimHandle {
 if (isSim()) {
   const sim = simHandle() as SimMapHandle;
   sim.at = (x, y, opts = {}) => {
+    // On a scanned map a test places the player the way the camera would.
+    if (tracking.visual) { sim.emit({ k: 'visual', x, y, sigma: opts.acc ?? 0.2, snap: opts.snap ?? false }); return; }
     const o = tracking.position.origin;
     if (!o) throw new Error('no map origin yet');
     const [lat, lon] = fromLocal(x, y, o[0], o[1], tracking.position.rotation);
     sim.fix(lat, lon, opts.acc ?? 3, opts.snap ?? false);
   };
-  sim.aim = (mapHeading, pitch) => sim.face(mapHeading + tracking.position.rotation, pitch);
+  sim.aim = (mapHeading, pitch) => {
+    if (!tracking.visual) { sim.face(mapHeading + tracking.position.rotation, pitch); return; }
+    sim.emit({ k: 'visual', heading: mapHeading, snap: true });
+    if (pitch != null) sim.emit({ k: 'pitch', deg: pitch });
+  };
 }

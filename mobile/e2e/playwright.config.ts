@@ -21,6 +21,8 @@ const CAMERA = ensureFakeCamera(path.join(__dirname, 'output'));
 // E2E_BACKEND_PORT / E2E_WEB_PORT move them, for two checkouts testing at once.
 export const BACKEND = Number(process.env.E2E_BACKEND_PORT ?? 8010);
 export const WEB = Number(process.env.E2E_WEB_PORT ?? 8082);
+/** What the test server expects pipeline reports to be signed with. */
+export const HOOK_SECRET = 'e2e-pipeline-hook-secret-not-used-anywhere-else';
 
 // A whole mission in about a minute. Same rules, shorter waits and smaller
 // waves (a full squad's first wave is 5 zombies here, 8 in the real game).
@@ -60,7 +62,12 @@ export default defineConfig({
       // Use E2E_PYTHON if given, else the backend's virtualenv when there is one.
       command: `cd ../../backend && PY=\${E2E_PYTHON:-$([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)} && exec $PY -m uvicorn app.main:app --host 127.0.0.1 --port ${BACKEND} --log-level warning`,
       url: `http://127.0.0.1:${BACKEND}/health`,
-      env: { LOONIE_TUNING: TUNING },
+      // Accounts and saved maps: this server signs people in by name, keeps files in a scratch folder,
+      // and takes pipeline reports signed with HOOK_SECRET (a test plays the pipeline's part).
+      env: {
+        LOONIE_TUNING: TUNING, AUTH_MODE: 'dev', STORAGE: 'local', STORAGE_ROOT: path.join(__dirname, 'output', 'storage'),
+        PUBLIC_URL: `http://127.0.0.1:${BACKEND}`, PIPELINE: 'none', PIPELINE_HOOK_SECRET: HOOK_SECRET,
+      },
       reuseExistingServer: false,
       timeout: 30_000,
     },

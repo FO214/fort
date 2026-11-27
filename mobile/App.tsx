@@ -8,6 +8,7 @@ import { useAppFonts } from './src/fonts';
 import { JoinMissionScreen } from './src/screens/JoinMissionScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
 import { MainMenuScreen } from './src/screens/MainMenuScreen';
+import { MapsScreen } from './src/screens/MapsScreen';
 import { MatchScreen } from './src/screens/MatchScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
@@ -21,6 +22,7 @@ function Router() {
   if (gallery) return <GalleryScreen onClose={() => useStore.getState().setGallery(false)} />;
   switch (phase) {
     case 'join': return <JoinMissionScreen />;
+    case 'maps': return <MapsScreen />;
     case 'lobby': return <LobbyScreen />;
     case 'playing': return <MatchScreen />;
     case 'summary': return <ResultsScreen />;

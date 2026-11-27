@@ -21,6 +21,13 @@ export type SensorEvent =
   | { k: 'attitude'; alpha: number; beta: number; gamma: number }
   /** Magnitude of acceleration including gravity, m/s². */
   | { k: 'accel'; magnitude: number }
+  /**
+   * A camera fix on a scanned map: where the phone was and which way it
+   * faced when a frame was taken, `at` (seconds on the tracker's clock;
+   * now if absent). Either half may be missing. `sigma` is the 1-sigma
+   * position error in metres. `snap` (simulator only) means "jump there".
+   */
+  | { k: 'visual'; x?: number; y?: number; sigma?: number; heading?: number; at?: number; snap?: boolean }
   /** Simulator only: one step taken / camera pitch set directly. */
   | { k: 'step' }
   | { k: 'pitch'; deg: number };

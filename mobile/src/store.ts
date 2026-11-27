@@ -3,9 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { expire, settle, shownAmmo, type PendingShot } from './game/ammo';
 import { TracerBuffer } from './game/squadView';
 import { ZombieBuffer } from './game/zombies';
-import type { EndedMsg, GameMode, GunClass, LobbyPlayer, MapChoice, MapInfo, MissionState, PlayerSnap, RoomPhase, ServerMsg, Settings } from './net/types';
+import type { EndedMsg, GameMode, GunClass, LobbyPlayer, LocGrant, MapChoice, MapInfo, MissionState, PlayerSnap, RoomPhase, ServerMsg, Settings } from './net/types';
 
-export type AppPhase = 'menu' | 'join' | 'lobby' | 'playing' | 'summary';
+export type AppPhase = 'menu' | 'join' | 'maps' | 'lobby' | 'playing' | 'summary';
 export type Connection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
 
 export interface FeedItem { key: string; at: number; text: string; detail?: string; tone: 'good' | 'bad' | 'plain' }
@@ -97,6 +97,11 @@ interface State {
   setDeployed: (v: boolean) => void;
 
   gpsAcc: number | null;       // newest reported GPS accuracy, null before the first fix
+  /** On a scanned map: where to send camera frames, or null when the server has no positioning service. */
+  loc: LocGrant | null;
+  /** On a scanned map: seconds on the tracker's clock of the newest camera fix this mission, 0 before the first. */
+  visualFixAt: number;
+  setVisualFixAt: (t: number) => void;
   hasCompass: boolean;
   sensorError: string | null;
   gun: GunLink;
@@ -200,6 +205,9 @@ export const useStore = create<State>((set, get) => ({
   ended: null,
   deployed: true,
   gpsAcc: null,
+  loc: null,
+  visualFixAt: 0,
+  setVisualFixAt: (visualFixAt) => set({ visualFixAt }),
   hasCompass: false,
   sensorError: null,
   gun: 'none',
@@ -271,7 +279,8 @@ export const useStore = create<State>((set, get) => ({
         const mode: GameMode = m.mode ?? (m.mission.phase === 'endless' ? 'endless' : 'mission');
         set({
           phase: 'playing', roomPhase: 'playing', map: m.map, mission: m.mission, serverOffset: m.now - now,
-          missionSeq: s.missionSeq + 1, ended: null, mode, startedAt: m.at ?? m.now,
+          missionSeq: s.missionSeq + 1, ended: null, mode, startedAt: m.at ?? m.now, loc: m.loc ?? null,
+          ...(fresh ? { visualFixAt: 0 } : {}),
           ...(fresh ? {
             ammo: cls?.magazine ?? 0, pendingShots: [], reloadingUntil: 0, shots: [], damages: [], feed: [], squad: [], zombieCount: 0, extract: NO_EXTRACT,
             // The run's opening line, shown as the HUD comes up.

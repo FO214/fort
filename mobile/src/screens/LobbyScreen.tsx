@@ -77,7 +77,9 @@ export function LobbyScreen() {
     : waiting.length === 1 ? (waiting[0].id === myId ? 'You are not ready yet.' : `Waiting for ${waiting[0].name} to ready up.`)
     : `Waiting for ${waiting.length} players to ready up.`;
 
-  const gps = s.sensorError ? { label: s.sensorError, tone: 'danger' as const, icon: 'location' as const, busy: false }
+  // A scanned map needs no GPS at all: the camera places the squad once the mission starts.
+  const gps = s.map?.kind === 'scan' ? { label: 'Camera positioning', tone: 'ok' as const, icon: 'camera' as const, busy: false }
+    : s.sensorError ? { label: s.sensorError, tone: 'danger' as const, icon: 'location' as const, busy: false }
     : s.gpsAcc == null ? { label: 'Finding GPS', tone: 'warn' as const, icon: 'location' as const, busy: true }
     : s.gpsAcc <= GOOD_GPS_M ? { label: `GPS ±${Math.round(s.gpsAcc)} m`, tone: 'ok' as const, icon: 'location' as const, busy: false }
     : { label: `Weak GPS ±${Math.round(s.gpsAcc)} m`, tone: 'warn' as const, icon: 'signalWeak' as const, busy: false };
@@ -152,7 +154,8 @@ export function LobbyScreen() {
     <View style={{ gap: space[2] }} testID="map-row">
       <T v="overline" c={colors.textSecondary}>Map</T>
       {isHost && s.maps.length > 1
-        ? <Segmented testID="map" value={s.map?.id ?? ''} onChange={(id) => net.setMap(id)} options={s.maps.map((m) => ({ value: m.id, label: m.name }))} />
+        ? <Segmented testID="map" value={s.map?.id ?? ''} onChange={(id) => net.setMap(id)} stacked={s.maps.length > 3}
+          options={s.maps.map((m) => ({ value: m.id, label: m.kind === 'scan' ? `${m.name} (your scan)` : m.name }))} />
         : <T v="bodyStrong" testID="map-name">{s.map?.name ?? '···'}</T>}
     </View>
   );

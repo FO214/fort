@@ -127,8 +127,9 @@ def build_router(ctx_of: Any) -> APIRouter:
     async def auth_config() -> dict[str, Any]:
         """What the app needs to know before anyone has signed in."""
         cfg = ctx_of().cfg
-        return {"mode": cfg.auth_mode, "supabase_url": cfg.supabase_url if cfg.auth_mode == "supabase" else None,
-                "storage": ctx_of().storage.kind}
+        supa = cfg.auth_mode == "supabase"
+        return {"mode": cfg.auth_mode, "supabase_url": cfg.supabase_url if supa else None,
+                "supabase_anon_key": cfg.supabase_anon_key if supa else None, "storage": ctx_of().storage.kind}
 
     @r.post("/auth/dev")
     async def auth_dev(body: DevSignIn) -> dict[str, Any]:

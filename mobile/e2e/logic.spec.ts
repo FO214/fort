@@ -346,6 +346,151 @@ test.describe('position', () => {
   });
 });
 
+test.describe('position from the camera, on a scanned map', () => {
+  const scanned = () => { const p = new PositionTracker(); p.setFrame({ origin: null, rotation_deg: 0, start: [3, 5], source: 'visual' }, 0); return p; };
+
+  test('starts at the scan\'s start with no fix, and GPS is ignored entirely', () => {
+    const p = scanned();
+    expect(p.visual).toBe(true);
+    expect(p.estimate(0)).toMatchObject({ x: 3, y: 5, hasFix: false });
+    p.onGps(43.47, -80.54, 3, 1);
+    p.onGps(43.48, -80.55, 3, 2, true);
+    expect(p.estimate(2)).toMatchObject({ x: 3, y: 5, hasFix: false });
+    expect(p.origin).toBeNull();                                             // GPS never anchors a scanned map
+  });
+
+  test('the first camera fix places the player; later ones pull hard, because they are good to centimetres', () => {
+    const p = scanned();
+    p.onVisual(8, 2, 0.15, 1);
+    expect(p.estimate(1)).toMatchObject({ x: 8, y: 2, hasFix: true });
+    expect(p.estimate(1).acc).toBeCloseTo(0.15, 2);
+    for (let i = 0; i < 6; i++) p.onStep(90, 1.1 + i * 0.5);                  // six steps east: 4.2 m by dead reckoning
+    const drifted = p.estimate(4.2);
+    expect(drifted.x).toBeCloseTo(8 + 6 * STEP_M, 5);
+    expect(drifted.acc).toBeGreaterThan(0.5);                                 // and less sure of it
+    p.onVisual(11.6, 2.1, 0.15, 4.2);                                         // the camera says: you only got 3.6 m
+    const fixed = p.estimate(4.2);
+    expect(Math.abs(fixed.x - 11.6)).toBeLessThan(0.15);
+    expect(Math.abs(fixed.y - 2.1)).toBeLessThan(0.05);
+    expect(fixed.acc).toBeLessThan(0.2);
+  });
+
+  test('an answer that arrives late is moved on by what was walked since the frame was taken', () => {
+    const p = scanned();
+    p.onVisual(8, 2, 0.15, 1);
+    // Frame taken at t=2.0 while standing at (8, 2). The answer comes back at t=2.6, two steps north later.
+    p.onStep(0, 2.2); p.onStep(0, 2.5);
+    p.onVisual(8.3, 2.0, 0.15, 2.6, 2.0);                                     // "at 2.0 you were at (8.3, 2.0)"
+    const e = p.estimate(2.6);
+    expect(e.y).toBeGreaterThan(2 + 2 * STEP_M - 0.05);                       // the two steps are kept
+    expect(Math.abs(e.x - 8.3)).toBeLessThan(0.1);                            // and the sideways correction taken
+    // Without the capture time the same answer would wrongly pull the player back.
+    const naive = scanned();
+    naive.onVisual(8, 2, 0.15, 1); naive.onStep(0, 2.2); naive.onStep(0, 2.5);
+    naive.onVisual(8.3, 2.0, 0.15, 2.6);
+    expect(naive.estimate(2.6).y).toBeLessThan(e.y - 0.5);
+  });
+
+  test('a confident estimate that the camera puts somewhere else entirely jumps there', () => {
+    const p = scanned();
+    p.onVisual(8, 2, 0.15, 1);
+    p.onVisual(15, 7, 0.15, 2);                                               // re-localised in another room
+    expect(p.estimate(2)).toMatchObject({ x: 15, y: 7 });
+  });
+
+  test('what is drawn slides to a camera correction in a fraction of a second, not GPS\'s second and a half', () => {
+    const p = scanned();
+    p.onVisual(8, 2, 0.15, 1);
+    for (let i = 0; i < 4; i++) p.onStep(90, 1.2 + i * 0.5);
+    p.view(3.0);
+    p.onVisual(9.8, 2, 0.15, 3.0);                                            // pulls the estimate back about a metre
+    const est = p.estimate(3.0).x;
+    const justAfter = p.view(3.0).x, soon = p.view(3.4).x, later = p.view(4.5).x;
+    expect(Math.abs(justAfter - est)).toBeGreaterThan(0.5);                   // drawn where it was, at first
+    expect(Math.abs(soon - est)).toBeLessThan(Math.abs(justAfter - est) * 0.5);
+    expect(Math.abs(later - est)).toBeLessThan(0.03);
+  });
+
+  test('a camera fix on a GPS map does nothing', () => {
+    const p = new PositionTracker();
+    p.setFrame({ origin: [43.47, -80.54], rotation_deg: 0, start: [0, 0] }, 0);
+    p.onVisual(8, 2, 0.15, 1);
+    expect(p.estimate(1)).toMatchObject({ x: 0, y: 0, hasFix: false });
+  });
+});
+
+test.describe('heading from the camera, on a scanned map', () => {
+  const D = Math.PI / 180;
+
+  test('the camera sets the heading; the compass, upset by the gun\'s magnets, is not listened to', () => {
+    const o = new OrientationTracker();
+    o.setVisual(true);
+    o.onCompass(200, 0.1);
+    expect(o.get().heading).toBeNull();
+    o.onVisual(87, 0.2);
+    expect(o.get().heading).toBeCloseTo(87);
+    o.onCompass(200, 0.3);
+    expect(o.get().heading).toBeCloseTo(87);
+  });
+
+  test('between fixes the motion sensor carries the turn, and a fix corrects its drift', () => {
+    const o = new OrientationTracker();
+    o.setVisual(true);
+    o.onAttitude(0, 0, 0, 0.0);
+    o.onVisual(90, 0.05);
+    // Turn 30 degrees clockwise. This phone's sensor counts counter-clockwise (the starting assumption).
+    for (let i = 1; i <= 30; i++) o.onAttitude(-i * D, 0, 0, 0.05 + i * 0.02);
+    expect(o.get().heading).toBeCloseTo(120, 0);
+    // The camera says 124: most of the 4 degrees is taken at once, the rest next time.
+    o.onVisual(124, 0.7);
+    expect(o.get().heading!).toBeGreaterThan(121.5);
+    expect(o.get().heading!).toBeLessThan(124);
+    o.onVisual(124, 1.7); o.onVisual(124, 2.7);
+    expect(o.get().heading).toBeCloseTo(124, 0);
+  });
+
+  test('a late answer is moved on by the turn made since the frame was taken', () => {
+    const o = new OrientationTracker();
+    o.setVisual(true);
+    o.onAttitude(0, 0, 0, 0.0);
+    o.onVisual(0, 0.01);
+    // Frame taken at t=1.0 facing 0. Then the player swings 40 degrees right before the answer arrives at t=1.5.
+    o.onAttitude(0, 0, 0, 1.0);
+    for (let i = 1; i <= 40; i++) o.onAttitude(-i * D, 0, 0, 1.0 + i * 0.01);
+    o.onVisual(2, 1.5, 1.0);                                                  // "at 1.0 you faced 2"
+    expect(o.get().heading).toBeCloseTo(41.2, 0);                             // 40 + 0.6 * 2: the swing is kept, the correction applied
+  });
+
+  test('two fixes while turning settle which way round this phone\'s sensor counts', () => {
+    const o = new OrientationTracker();
+    o.setVisual(true);
+    expect(o.yawSign).toBe(-1);
+    o.onAttitude(0, 0, 0, 0);
+    o.onVisual(0, 0.01);
+    // This phone counts clockwise as positive. Each camera fix agrees with a real clockwise turn.
+    let a = 0, t = 0.02;
+    for (let fix = 1; fix <= 4; fix++) {
+      for (let i = 0; i < 30; i++) { a += 1; t += 0.01; o.onAttitude(a * D, 0, 0, t); }
+      o.onVisual(fix * 30, t);
+    }
+    expect(o.yawSign).toBe(1);
+    for (let i = 0; i < 20; i++) { a += 1; t += 0.01; o.onAttitude(a * D, 0, 0, t); }
+    expect(o.get().heading).toBeCloseTo(140, 0);                              // and from then on turning goes the right way
+  });
+
+  test('going back to a GPS map hands the heading back to the compass', () => {
+    const o = new OrientationTracker();
+    o.setVisual(true);
+    o.onVisual(87, 0.2);
+    o.setVisual(false);
+    expect(o.get().heading).toBeNull();
+    o.onVisual(10, 0.3);
+    expect(o.get().heading).toBeNull();
+    o.onCompass(200, 0.4);
+    expect(o.get().heading).toBeCloseTo(200);
+  });
+});
+
 test.describe('orientation', () => {
   test('pitch from attitude: level in landscape either way round, down when flat', () => {
     expect(pitchFromAttitude(0, rad(90))).toBeCloseTo(0, 5);

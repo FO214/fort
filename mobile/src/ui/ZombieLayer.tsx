@@ -10,6 +10,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { angleDiffDeg, bearingXY } from '../game/geo';
+import { hiddenByWalls } from '../game/squadView';
 import { tracking } from '../game/tracking';
 import { CAMERA_HFOV_DEG, EYE_M, ZOMBIE_HEIGHT_M, pickTargets, project, type Camera } from '../game/zombies';
 import { Z_ATTACK, Z_IDLE, type GunClass } from '../net/types';
@@ -97,7 +98,10 @@ export function ZombieLayer({ width, height, cls, aimRef, onAimChange, inset = 0
 
       if (pose.heading != null) {
         const cam: Camera = { x: pose.x, y: pose.y, heading: pose.heading, pitch: pose.pitch, width: w, height: h, hfov: CAMERA_HFOV_DEG };
-        const live = zombies.sample(now);
+        // On a map with walls, what is behind one is neither drawn nor hit.
+        const walls = useStore.getState().map?.walls ?? [];
+        const inSight = (z: { x: number; y: number }) => walls.length === 0 || !hiddenByWalls(walls, cam.x, cam.y, z.x, z.y);
+        const live = zombies.sample(now).filter(inSight);
         if (gun) ids = pickTargets(live, cam, gun);
         const aimed = ids[0];
         const me = useStore.getState().session?.playerId;
@@ -163,6 +167,7 @@ export function ZombieLayer({ width, height, cls, aimRef, onAimChange, inset = 0
           });
         }
         for (const c of zombies.dying(now)) {
+          if (!inSight(c)) continue;
           const kind = zombieKind(c.type);
           const q = place(c.x, c.y, ZOMBIE_SCALE[kind]);
           if (!q) continue;

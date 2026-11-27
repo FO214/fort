@@ -61,6 +61,19 @@ export function wallBetween(walls: readonly Wall[], ax: number, ay: number, bx: 
   return false;
 }
 
+/**
+ * True when a figure standing at (zx, zy) cannot be seen from (cx, cy): a wall
+ * blocks the line to its middle and to both of its shoulders. One clear line
+ * is enough to see it, so a zombie stepping through a doorway shows as soon
+ * as part of it does.
+ */
+export function hiddenByWalls(walls: readonly Wall[], cx: number, cy: number, zx: number, zy: number, halfWidth = 0.3): boolean {
+  if (walls.length === 0 || !wallBetween(walls, cx, cy, zx, zy)) return false;
+  const dx = zx - cx, dy = zy - cy, d = Math.hypot(dx, dy) || 1;
+  const sx = (-dy / d) * halfWidth, sy = (dx / d) * halfWidth;
+  return wallBetween(walls, cx, cy, zx + sx, zy + sy) && wallBetween(walls, cx, cy, zx - sx, zy - sy);
+}
+
 /** How far a shot from (x, y) along `heading` flies before a wall stops it, up to `maxRange`. */
 export function rayReach(walls: readonly Wall[], x: number, y: number, heading: number, maxRange: number): number {
   const h = rad(heading), dx = Math.sin(h) * maxRange, dy = Math.cos(h) * maxRange;
