@@ -859,13 +859,24 @@ def main():
     # Where the weight is, taking every printed part as equally dense and adding a 200 g phone: it has to lie
     # between the grip's foot and the stand, or the gun tips over.
     dense = 0.55e-3                                                           # grams per cubic millimetre, as printed (walls and sparse fill)
-    masses = [(volume(shape) * dense, shape.val().Center().x) for shape in parts.values()] + [(200.0, CH_X1 - 4.5)]
-    total = sum(m for m, _ in masses)
-    cgx = sum(m * x for m, x in masses) / total
+    centres = [(volume(shape) * dense, shape.val().Center()) for shape in parts.values()]
+    masses = [(m, p.x, p.y, p.z) for m, p in centres] + [(200.0, CH_X1 - 4.5, CH_FLOOR + 38.0, 0.0)]
+    total = sum(m[0] for m in masses)
+    cgx, cgy, cgz = (sum(m[0] * m[k] for m in masses) / total for k in (1, 2, 3))
     c["weight_with_phone_g_roughly"] = round(total, 0)
     c["centre_of_weight_x_mm"] = round(cgx, 0)
     c["grip_foot_x_mm"] = [GRIP_BASE[0][1], GRIP_BASE[0][2]]
     c["share_of_weight_on_the_stand"] = round((cgx - (GRIP_BASE[0][1] + GRIP_BASE[0][2]) / 2) / c["stand_to_grip_foot_mm"], 2)
+    # How far can it lean sideways before it falls over? It would roll about the line from the edge of the
+    # grip's foot to the outside of a stand foot, so: how far inside that line the weight is, against how high.
+    edges = []
+    for side in (1, -1):
+        ax, az = GRIP_BASE[0][2], side * GRIP_BASE[0][3]
+        bx, bz = STAND_X[0], side * sb.zlen / 2
+        edges.append(abs((bx - ax) * (cgz - az) - (bz - az) * (cgx - ax)) / math.hypot(bx - ax, bz - az))
+    c["centre_of_weight_above_the_table_mm"] = round(cgy - sb.ymin, 0)
+    c["centre_of_weight_off_centre_mm"] = round(cgz, 1)
+    c["leans_this_far_sideways_before_falling_deg"] = round(math.degrees(math.atan2(min(edges), cgy - sb.ymin)), 0)
 
     # ---- how close does each magnet get to its sensor?
     def arm_magnet(deg):

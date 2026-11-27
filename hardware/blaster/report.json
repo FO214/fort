@@ -142,6 +142,9 @@
    195.8
   ],
   "share_of_weight_on_the_stand": 0.36,
+  "centre_of_weight_above_the_table_mm": 137.0,
+  "centre_of_weight_off_centre_mm": -0.1,
+  "leans_this_far_sideways_before_falling_deg": 10.0,
   "trigger_magnet_to_sensor_rest_mm": 11.4,
   "trigger_magnet_to_sensor_pulled_mm": 4.6,
   "magazine_magnet_to_sensor_rest_mm": 14.9,

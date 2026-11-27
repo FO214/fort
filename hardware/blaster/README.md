@@ -20,6 +20,10 @@ Expect to change a few numbers after the first print.
   plane as the foot of the grip, so the gun sits level on a table on those
   two things, barrel parallel to the table, stock and magazine clear of it.
   About a third of the gun's weight (with a phone on it) rests on the stand.
+  With the phone up top the weight sits 137 mm above the table, and the
+  model says the gun can lean about 10 degrees to either side before it
+  falls over: fine on a table, not proof against a knock. The narrow foot
+  of the grip is what limits it. Wider feet help a little (`FOOT_SPREAD`).
 - **How it goes on.** Under the front of the barrel shroud there is now a
   short dovetail rail (24 mm long, 14 mm wide at the bottom), printed as
   part of the shroud. The stand's slot is the rail's own shape. Slide it on
