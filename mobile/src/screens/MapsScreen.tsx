@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Linking, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { accessToken, useAccount } from '../account/account';
 import { api, type MapDetail, type MapSummary, type ScanInfo } from '../account/api';
@@ -39,6 +39,12 @@ export function scanLine(s: ScanInfo): { label: string; tone: 'ok' | 'warn' | 'd
     case 'failed': return { label: 'Could not be made into a map', tone: 'danger', busy: false };
     default: return { label: 'Ready', tone: 'ok', busy: false };
   }
+}
+
+/** What to say about a map's 3D model: made, on its way, or not coming. */
+export function splatLine(m: { status: string; has_splat: boolean }): string {
+  if (m.has_splat) return '3D model ready';
+  return m.status === 'complete' ? 'no 3D model' : '3D model still being made';
 }
 
 /**
@@ -145,7 +151,7 @@ function MapRow({ map, onPress }: { map: MapSummary; onPress: () => void }) {
         <T v="bodyStrong" numberOfLines={1}>{map.name}</T>
         <T v="label" c={colors.textSecondary} numberOfLines={1}>{mapLine(map.stats) || 'Scanned map'}</T>
         <T v="caption" c={map.status === 'complete' ? colors.textMuted : colors.textSecondary}>
-          {map.status === 'complete' ? 'Ready to play' : 'Ready to play. The 3D view is still being made.'}
+          {map.status === 'complete' ? 'Ready to play' : 'Ready to play. The 3D model is still being made.'}
         </T>
       </View>
       <Icon name="chevronRight" size={20} color={colors.textSecondary} />
@@ -235,8 +241,14 @@ function MapSheet({ id, onClose, onChanged }: { id: string; onClose: () => void;
               identityOf={() => identityForSlot(0)} width={planW} height={Math.round(planW * 0.6)} mode="full" />
           </View>
           <T v="label" c={colors.textSecondary} testID="map-stats">
-            {[mapLine(detail.stats), `${detail.map.walls.length} walls`, detail.has_splat ? '3D view ready' : '3D view still being made'].filter(Boolean).join(' · ')}
+            {[mapLine(detail.stats), `${detail.map.walls.length} walls`, splatLine(detail)].filter(Boolean).join(' · ')}
           </T>
+          {detail.links?.splat ? (
+            <View style={{ gap: space[1] }}>
+              <Button label="Open the 3D model" size="md" icon="scan" onPress={() => { void Linking.openURL(detail.links!.splat!); }} testID="map-splat" />
+              <T v="caption" c={colors.textSecondary}>A Gaussian splat of the scan (.ply). It opens in your browser; drop the file into a splat viewer to look round it.</T>
+            </View>
+          ) : null}
 
           <Divider />
           <TextField label="Name" value={name} onChangeText={setName} maxLength={60} returnKeyType="done" testID="map-name" />

@@ -33,27 +33,43 @@ test('an account and its maps: sign in, watch a scan become a map, rename it, re
   // A scan that is still being worked on shows as in progress, with what the pipeline is doing.
   const pending = await saveScannedMap(token, 'Office', TWO_ROOMS, { stopAt: 'processing' });
   // And one that has finished is a map.
-  await saveScannedMap(token, 'Home', TWO_ROOMS);
+  const home = await saveScannedMap(token, 'Home', TWO_ROOMS);
   await ada.page.getByTestId('back-top').click();
   await ada.page.getByTestId('maps-open').click();
   await expect(ada.page.getByTestId('scan-Office')).toContainText('Building the map: camera path');
   await expect(ada.page.getByTestId('map-Home')).toContainText('200 m² · 60 m walked');
-  await expect(ada.page.getByTestId('map-Home')).toContainText('The 3D view is still being made');
+  await expect(ada.page.getByTestId('map-Home')).toContainText('The 3D model is still being made');
   await shot(ada.page, '06-maps-list');
 
   // The list keeps itself up to date: the Office scan finishes while it is on screen.
-  const raw = JSON.stringify({ scan_id: pending.scanId, status: 'playable', stage: 'floor plan', fraction: 0.8, map: TWO_ROOMS, files: {} });
   const { createHmac } = await import('node:crypto');
   const { HOOK_SECRET } = await import('./playwright.config');
-  expect((await fetch(`${API}/hooks/pipeline`, { method: 'POST', body: raw, headers: { 'content-type': 'application/json', 'X-Fort-Signature': createHmac('sha256', HOOK_SECRET).update(raw).digest('hex') } })).ok).toBe(true);
+  const report = async (body: Record<string, unknown>) => {
+    const raw = JSON.stringify(body);
+    expect((await fetch(`${API}/hooks/pipeline`, { method: 'POST', body: raw, headers: { 'content-type': 'application/json', 'X-Fort-Signature': createHmac('sha256', HOOK_SECRET).update(raw).digest('hex') } })).ok).toBe(true);
+  };
+  await report({ scan_id: pending.scanId, status: 'playable', stage: 'floor plan', fraction: 0.8, map: TWO_ROOMS, files: {} });
   await expect(ada.page.getByTestId('map-Office')).toBeVisible({ timeout: 10_000 });
   await expect(ada.page.getByTestId('scan-Office')).toHaveCount(0);
+
+  // The 3D model is made afterwards. The Office's arrives and can be opened; Home's could not be made, and the map says so
+  // instead of promising it for ever.
+  const me = (await (await fetch(`${API}/me`, { headers: { authorization: `Bearer ${token}` } })).json()).id as string;
+  await report({ scan_id: pending.scanId, status: 'complete', stage: 'complete', fraction: 1, files: { splat: `maps/${me}/${pending.mapId}/splat.ply` } });
+  await report({ scan_id: home.scanId, status: 'complete', stage: 'complete', fraction: 1, files: { splat: null }, error: 'splat not made' });
+  await expect(ada.page.getByTestId('map-Home')).not.toContainText('still being made', { timeout: 10_000 });
+  await ada.page.getByTestId('map-Office').click();
+  await expect(ada.page.getByTestId('map-sheet').getByTestId('map-stats')).toContainText('3D model ready');
+  await expect(ada.page.getByTestId('map-sheet').getByTestId('map-splat')).toBeVisible();
+  await shot(ada.page, '06-map-detail-3d');
+  await ada.page.getByTestId('sheet-close').click();
 
   // One map, opened: its floor plan and what can be changed.
   await ada.page.getByTestId('map-Home').click();
   const sheet = ada.page.getByTestId('map-sheet');
   await expect(sheet.getByTestId('map-plan')).toBeVisible();
-  await expect(sheet.getByTestId('map-stats')).toContainText('200 m² · 60 m walked · 6 walls');
+  await expect(sheet.getByTestId('map-stats')).toContainText('200 m² · 60 m walked · 6 walls · no 3D model');
+  await expect(sheet.getByTestId('map-splat')).toHaveCount(0);
   await shot(ada.page, '06-map-detail');
   await sheet.getByTestId('map-name').fill('Home, ground floor');
   await sheet.getByTestId('map-rename').click();

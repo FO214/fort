@@ -273,7 +273,10 @@ def build_router(ctx_of: Any) -> APIRouter:
             if scan.status in (st.QUEUED, st.PROCESSING):
                 scan.status = st.PROCESSING
         else:
-            files = {k: v for k, v in (rep.get("files") or {}).items() if k in ("map", "loc", "preview", "splat") and (v is None or isinstance(v, str))}
+            # Only this map's own folder: a report cannot point a map at somebody else's files.
+            home = f"maps/{scan.owner}/{scan.map_id}/"
+            files = {k: v for k, v in (rep.get("files") or {}).items()
+                     if k in ("map", "loc", "preview", "splat") and (v is None or (isinstance(v, str) and v.startswith(home) and ".." not in v))}
             existing = await c.store.get_map(scan.map_id)
             if status == "playable":
                 data = rep.get("map")

@@ -175,6 +175,16 @@ def test_the_pipeline_reports_progress_then_a_map_then_the_splat(api):
     assert full["status"] == "complete" and full["has_splat"] and "/files/" in full["links"]["splat"]
 
 
+def test_a_report_cannot_point_a_map_at_files_outside_its_own_folder(api):
+    who, uid = sign_in(api)
+    sid, mid = playable(api, who, uid)
+    # Somebody else's splat, a path that climbs out, and a file of the right name in the wrong map: none is taken.
+    for bad in (f"maps/someone-else/{mid}/splat.ply", f"maps/{uid}/{mid}/../../x/splat.ply", f"maps/{uid}/m_other/splat.ply"):
+        assert report(api, scan_id=sid, status="complete", files={"splat": bad}).json()["status"] == "complete"
+        full = api.get(f"/maps/{mid}", headers=who).json()
+        assert not full["has_splat"] and not full["links"].get("splat")
+
+
 def test_a_map_the_game_could_not_be_played_on_is_refused_and_the_player_is_told_why(api):
     who, _ = sign_in(api)
     made = new_scan(api, who, clips=1)
