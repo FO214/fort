@@ -56,7 +56,16 @@ def _with_code(image: modal.Image) -> modal.Image:
 
 
 cpu_image = _with_code(base)
-gpu_image = _with_code(base.pip_install("torch", "gsplat"))
+
+# The splat trainer. gsplat compiles its CUDA code the first time it runs, which needs the CUDA compiler,
+# so this image starts from NVIDIA's development image rather than a bare Debian. Never built or run.
+gpu_image = _with_code(
+    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.13")
+    .apt_install("ffmpeg", "libgl1", "libglib2.0-0", "git", "build-essential")
+    .pip_install(*PACKAGES)
+    .pip_install("torch", "gsplat")
+    .env({"FORT_BACKEND_DIR": BACKEND})
+)
 
 
 def _storage(bucket: str | None = None):

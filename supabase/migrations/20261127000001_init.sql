@@ -24,7 +24,9 @@ create table if not exists scans (
   error           text,
   phone_height_m  real not null default 1.35,   -- how high the phone was held: gives the map its scale
   device          jsonb not null default '{}',
-  clips           jsonb not null default '[]',
+  clips           jsonb not null default '[]',  -- a filmed scan's clips: [{"duration_s"}]
+  kind            text not null default 'video' check (kind in ('video', 'import')),
+  capture_bytes   bigint not null default 0,    -- an imported capture's size
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );

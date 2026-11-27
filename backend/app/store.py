@@ -18,6 +18,9 @@ from typing import Any, Optional, Protocol
 # The life of a scan.
 UPLOADING, QUEUED, PROCESSING, PLAYABLE, COMPLETE, FAILED = "uploading", "queued", "processing", "playable", "complete", "failed"
 SCAN_STATES = (UPLOADING, QUEUED, PROCESSING, PLAYABLE, COMPLETE, FAILED)
+# What a scan is made of.
+VIDEO, IMPORT = "video", "import"
+CAPTURE_FILE = "capture.zip"
 
 
 @dataclass
@@ -35,9 +38,17 @@ class Scan:
     clips: list[dict[str, Any]] = field(default_factory=list)
     created_at: float = 0.0
     updated_at: float = 0.0
+    kind: str = VIDEO                # video: clips filmed in the app. import: one capture from a scanning app.
+    capture_bytes: int = 0           # an import's size, for the record
+
+    def files(self) -> list[str]:
+        """The names of the files this scan's upload consists of."""
+        if self.kind == IMPORT:
+            return [CAPTURE_FILE]
+        return [f for i in range(len(self.clips)) for f in (f"clip-{i:03d}.mp4", f"clip-{i:03d}.json")]
 
     def public(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "map_id": self.map_id, "status": self.status, "stage": self.stage,
+        return {"id": self.id, "name": self.name, "map_id": self.map_id, "kind": self.kind, "status": self.status, "stage": self.stage,
                 "fraction": round(self.fraction, 3), "error": self.error, "created_at": self.created_at, "updated_at": self.updated_at}
 
 
@@ -145,15 +156,16 @@ class PgStore:
 
     async def put_scan(self, scan: Scan) -> None:
         await self.pool.execute(
-            """insert into scans (id, owner, name, map_id, status, stage, fraction, error, phone_height_m, device, clips)
-               values ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)
+            """insert into scans (id, owner, name, map_id, status, stage, fraction, error, phone_height_m, device, clips, kind, capture_bytes)
+               values ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, $13)
                on conflict (id) do update set name = excluded.name, status = excluded.status, stage = excluded.stage,
                  fraction = excluded.fraction, error = excluded.error, phone_height_m = excluded.phone_height_m,
                  device = excluded.device, clips = excluded.clips, updated_at = now()""",
             scan.id, scan.owner, scan.name, scan.map_id, scan.status, scan.stage, scan.fraction, scan.error,
-            scan.phone_height_m, json.dumps(scan.device), json.dumps(scan.clips))
+            scan.phone_height_m, json.dumps(scan.device), json.dumps(scan.clips), scan.kind, scan.capture_bytes)
 
     _SCAN = """select id, owner::text, name, map_id, status, stage, fraction, error, phone_height_m, device::text, clips::text,
+               kind, capture_bytes,
                extract(epoch from created_at) as created_at, extract(epoch from updated_at) as updated_at from scans"""
 
     @staticmethod
@@ -162,6 +174,7 @@ class PgStore:
         d["device"], d["clips"] = json.loads(d["device"]), json.loads(d["clips"])
         d["fraction"] = float(d["fraction"])
         d["phone_height_m"] = float(d["phone_height_m"])
+        d["capture_bytes"] = int(d["capture_bytes"])
         d["created_at"], d["updated_at"] = float(d["created_at"]), float(d["updated_at"])
         return Scan(**d)
 
@@ -211,14 +224,18 @@ class PgStore:
 
 
 def scan_json(scan: Scan) -> dict[str, Any]:
-    """The `scan.json` that goes next to the clips (docs/protocols.md, section 2)."""
-    return {
-        "version": 1, "name": scan.name, "device": scan.device, "phone_height_m": scan.phone_height_m,
+    """The `scan.json` that goes next to the uploaded files (docs/protocols.md, section 2)."""
+    out: dict[str, Any] = {
+        "version": 1, "kind": scan.kind, "name": scan.name, "device": scan.device, "phone_height_m": scan.phone_height_m,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(scan.created_at or time.time())),
         "clips": [{"file": f"clip-{i:03d}.mp4", "log": f"clip-{i:03d}.json", "duration_s": float(c.get("duration_s", 0.0))}
                   for i, c in enumerate(scan.clips)],
     }
+    if scan.kind == IMPORT:
+        out["capture"] = {"file": CAPTURE_FILE, "bytes": scan.capture_bytes}
+    return out
 
 
 __all__ = ["Scan", "SavedMap", "Store", "MemoryStore", "PgStore", "scan_json", "asdict",
-           "UPLOADING", "QUEUED", "PROCESSING", "PLAYABLE", "COMPLETE", "FAILED", "SCAN_STATES"]
+           "UPLOADING", "QUEUED", "PROCESSING", "PLAYABLE", "COMPLETE", "FAILED", "SCAN_STATES",
+           "VIDEO", "IMPORT", "CAPTURE_FILE"]

@@ -151,6 +151,57 @@ def test_a_local_pipeline_is_started_with_the_scan_and_told_where_everything_is(
                           "PIPELINE_SERVER_URL": "http://127.0.0.1:8123"}
 
 
+def test_a_capture_from_a_scanning_app_is_imported_as_one_archive(api, monkeypatch):
+    """The other way to make a map: a LiDAR capture exported from a scanning
+    app, uploaded as one zip instead of filmed clips."""
+    who, uid = sign_in(api)
+    r = api.post("/scans", headers=who, json={"name": "Garage", "device": {"model": "iPhone 15 Pro", "lidar": True}, "capture": {"bytes": 5_000_000}})
+    assert r.status_code == 200, r.text
+    made = r.json()
+    scan = made["scan"]
+    assert scan["kind"] == "import" and scan["status"] == "uploading"
+    [link] = made["uploads"]
+    assert link["file"] == "capture.zip" and link["headers"] == {"content-type": "application/zip"}
+
+    # Not yet uploaded: "done" is refused and names the file.
+    early = api.post(f"/scans/{scan['id']}/done", headers=who)
+    assert early.status_code == 409 and "capture.zip" in early.json()["detail"]
+
+    # An archive may be far bigger than a clip is allowed to be.
+    from app import api as api_module
+    monkeypatch.setattr(api_module, "MAX_UPLOAD_BYTES", 1000)
+    body = b"PK\x03\x04" + b"z" * 5000
+    assert api.put(path_of(link["url"]), content=body, headers=link["headers"]).status_code == 200
+
+    done = api.post(f"/scans/{scan['id']}/done", headers=who).json()["scan"]
+    assert done["status"] == "queued" and done["kind"] == "import"
+    assert api.ctx.pipeline.started == [{"user_id": uid, "scan_id": scan["id"], "map_id": scan["map_id"], "bucket": "local"}]
+    folder = api.ctx.storage.root / "scans" / uid / scan["id"]
+    assert sorted(p.name for p in folder.iterdir()) == ["capture.zip", "scan.json"]
+    assert (folder / "capture.zip").read_bytes() == body
+    meta = json.loads((folder / "scan.json").read_text())
+    assert meta["kind"] == "import" and meta["capture"] == {"file": "capture.zip", "bytes": 5_000_000} and meta["clips"] == []
+    assert meta["name"] == "Garage" and meta["device"]["lidar"] is True
+    # It is listed with the player's other scans while it is processed.
+    assert api.get("/maps/mine", headers=who).json()["scans"][0]["kind"] == "import"
+
+
+def test_a_scan_is_clips_or_a_capture_never_both_or_neither(api, monkeypatch):
+    who, _ = sign_in(api)
+    for body in ({"name": "x"}, {"name": "x", "clips": []}, {"name": "x", "clips": [{"duration_s": 3}], "capture": {"bytes": 10}},
+                 {"name": "x", "capture": {"bytes": 0}}, {"name": "x", "capture": {"bytes": 3 * 1024 ** 3}}):
+        assert api.post("/scans", headers=who, json=body).status_code == 422, body
+    # A filmed scan says what kind it is, too.
+    assert new_scan(api, who, clips=1)["scan"]["kind"] == "video"
+    # And an archive over the limit is cut off mid-upload, leaving nothing behind.
+    from app import api as api_module
+    monkeypatch.setattr(api_module, "MAX_CAPTURE_BYTES", 2000)
+    made = api.post("/scans", headers=who, json={"name": "Big", "capture": {"bytes": 1500}}).json()
+    link = made["uploads"][0]
+    assert api.put(path_of(link["url"]), content=b"z" * 5000, headers=link["headers"]).status_code == 413
+    assert api.post(f"/scans/{made['scan']['id']}/done", headers=who).status_code == 409
+
+
 def test_a_scan_is_kept_when_the_pipeline_cannot_be_started(api):
     who, _ = sign_in(api)
     made = new_scan(api, who, clips=1)

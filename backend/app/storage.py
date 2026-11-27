@@ -27,6 +27,8 @@ from typing import Any, Optional, Protocol
 UPLOAD_LINK_S = 2 * 3600
 DOWNLOAD_LINK_S = 6 * 3600
 MAX_UPLOAD_BYTES = 80 * 1024 * 1024         # one clip; 45 s of phone video is well under this
+# A capture imported from a scanning app is one archive holding every picture: far bigger than a clip.
+MAX_CAPTURE_BYTES = 2 * 1024 * 1024 * 1024
 
 
 class StorageError(Exception):

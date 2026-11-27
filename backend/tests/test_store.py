@@ -65,6 +65,13 @@ async def test_a_scan_is_stored_updated_and_listed_newest_first(store):
     assert [s.id for s in await store.list_scans(bo)] == ["s_bo"]
     assert await store.get_scan("s_nope") is None
 
+    # A filmed scan is the default kind; an imported capture keeps its kind and its size (bigger than 32 bits hold).
+    assert again.kind == "video" and again.files() == ["clip-000.mp4", "clip-000.json", "clip-001.mp4", "clip-001.json"]
+    await store.put_scan(Scan(id="s_lidar", owner=bo, name="Garage", map_id="m_lidar", kind="import", capture_bytes=3_000_000_000))
+    imported = await store.get_scan("s_lidar")
+    assert imported.kind == "import" and imported.capture_bytes == 3_000_000_000 and imported.files() == ["capture.zip"]
+    assert imported.public()["kind"] == "import"
+
 
 async def test_a_map_keeps_its_whole_floor_plan_and_goes_with_its_scan(store):
     ada, bo = uid(), uid()
@@ -98,3 +105,10 @@ def test_the_scan_json_written_next_to_the_clips_matches_the_contract():
     assert j["created_at"].endswith("Z") and j["created_at"].startswith("2027-")
     assert j["clips"] == [{"file": "clip-000.mp4", "log": "clip-000.json", "duration_s": 41.2},
                           {"file": "clip-001.mp4", "log": "clip-001.json", "duration_s": 8.0}]
+
+
+def test_the_scan_json_of_an_imported_capture():
+    s = Scan(id="s_two", owner="u", name="Garage", map_id="m_two", kind="import", capture_bytes=123_456, created_at=1_800_000_000.0)
+    j = scan_json(s)
+    assert j["kind"] == "import" and j["capture"] == {"file": "capture.zip", "bytes": 123_456} and j["clips"] == []
+    assert scan_json(Scan(id="s", owner="u", name="n", map_id="m", clips=[{"duration_s": 1}]))["kind"] == "video"

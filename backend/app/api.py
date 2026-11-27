@@ -15,14 +15,14 @@ from typing import Any, Optional
 
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import store as st
 from .auth import Auth, AuthError, User, bearer
 from .config import Config
 from .mapdata import register_map, rescale_map, scan_map_problems
 from .pipeline import SIGNATURE_HEADER, Pipeline, make_pipeline, parse_report, signed_by
-from .storage import MAX_UPLOAD_BYTES, LocalStorage, Storage, StorageError, SupabaseStorage
+from .storage import MAX_CAPTURE_BYTES, MAX_UPLOAD_BYTES, LocalStorage, Storage, StorageError, SupabaseStorage
 
 log = logging.getLogger("loonie.api")
 
@@ -89,11 +89,24 @@ class ProfileEdit(BaseModel):
     name: str = Field(min_length=1, max_length=40)
 
 
+class Capture(BaseModel):
+    """A capture exported from a scanning app, as one zip (docs/protocols.md, section 2)."""
+    bytes: int = Field(ge=1, le=MAX_CAPTURE_BYTES)
+
+
 class NewScan(BaseModel):
+    """Either a scan filmed in the app (`clips`) or one imported from a scanning app (`capture`)."""
     name: str = Field(min_length=1, max_length=60)
     phone_height_m: float = Field(1.35, ge=0.6, le=2.0)
     device: dict[str, Any] = Field(default_factory=dict)
-    clips: list[dict[str, float]] = Field(min_length=1, max_length=MAX_CLIPS)
+    clips: list[dict[str, float]] = Field(default_factory=list, max_length=MAX_CLIPS)
+    capture: Optional[Capture] = None
+
+    @model_validator(mode="after")
+    def one_or_the_other(self) -> "NewScan":
+        if bool(self.clips) == (self.capture is not None):
+            raise ValueError("send either the clips of a filmed scan or one imported capture")
+        return self
 
 
 class MapEdit(BaseModel):
@@ -166,13 +179,12 @@ def build_router(ctx_of: Any) -> APIRouter:
             raise HTTPException(409, f"You already have {MAX_MAPS_PER_USER} maps. Delete one first.")
         scan = st.Scan(id=f"s_{secrets.token_hex(5)}", owner=u.id, name=body.name.strip(), map_id=f"m_{secrets.token_hex(5)}",
                        phone_height_m=body.phone_height_m, device=body.device,
-                       clips=[{"duration_s": float(cl.get("duration_s", 0.0))} for cl in body.clips])
+                       clips=[{"duration_s": float(cl.get("duration_s", 0.0))} for cl in body.clips],
+                       kind=st.IMPORT if body.capture else st.VIDEO, capture_bytes=body.capture.bytes if body.capture else 0)
         await c.store.put_scan(scan)
         folder = f"scans/{u.id}/{scan.id}"
-        uploads = []
-        for i in range(len(scan.clips)):
-            uploads.append({"file": f"clip-{i:03d}.mp4", **await c.storage.upload_link(f"{folder}/clip-{i:03d}.mp4", "video/mp4")})
-            uploads.append({"file": f"clip-{i:03d}.json", **await c.storage.upload_link(f"{folder}/clip-{i:03d}.json", "application/json")})
+        kinds = {".mp4": "video/mp4", ".json": "application/json", ".zip": "application/zip"}
+        uploads = [{"file": f, **await c.storage.upload_link(f"{folder}/{f}", kinds[f[f.rindex("."):]])} for f in scan.files()]
         return {"scan": scan.public(), "uploads": uploads}
 
     @r.post("/scans/{scan_id}/done")
@@ -182,8 +194,7 @@ def build_router(ctx_of: Any) -> APIRouter:
         if scan.status != st.UPLOADING:
             return {"scan": scan.public()}
         folder = f"scans/{u.id}/{scan.id}"
-        missing = [f for i in range(len(scan.clips)) for f in (f"clip-{i:03d}.mp4", f"clip-{i:03d}.json")
-                   if not await c.storage.exists(f"{folder}/{f}")]
+        missing = [f for f in scan.files() if not await c.storage.exists(f"{folder}/{f}")]
         if missing:
             raise HTTPException(409, f"Still waiting for {len(missing)} file(s): {', '.join(missing[:3])}")
         await c.storage.write(f"{folder}/scan.json", json.dumps(st.scan_json(scan), indent=1).encode(), "application/json")
@@ -313,13 +324,14 @@ def build_router(ctx_of: Any) -> APIRouter:
         except StorageError as e:
             raise HTTPException(403, str(e)) from None
         size = 0
+        limit = MAX_CAPTURE_BYTES if path.endswith("/" + st.CAPTURE_FILE) else MAX_UPLOAD_BYTES
         target = s.file(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + ".part")
         with part.open("wb") as f:
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
+                if size > limit:
                     f.close()
                     part.unlink(missing_ok=True)
                     raise HTTPException(413, "That file is too big")
