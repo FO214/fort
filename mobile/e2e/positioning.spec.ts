@@ -131,9 +131,10 @@ test('a player is found from the camera alone, and followed through the building
   fs.writeFileSync(path.join(OUT, 'positioning-log.json'), JSON.stringify({ walls: fx.map.walls, log: log.map((s) => [+s.t.toFixed(2), +s.truth.x.toFixed(3), +s.truth.y.toFixed(3), +s.pose.x.toFixed(3), +s.pose.y.toFixed(3), s.placed]) }));
   console.log('positioning:', JSON.stringify(report));
 
-  // She was followed the whole way. Measured on a quiet four-core machine: median 0.28 m, 90% under 0.53 m, heading
-  // within 1 degree (median). On a machine busy with other work the answers come back later and it reads 0.34 m. The
-  // bars sit above both, so a failure here means something broke, not that the machine was busy.
+  // She was followed the whole way. Measured over four runs on a quiet four-core machine: median 0.28 to 0.30 m, 90%
+  // under 0.48 to 0.54 m, heading within 0.3 to 2.6 degrees (median). On a machine busy with other work the answers
+  // come back later and the median reads 0.34 m. The bars sit above both, so a failure here means something broke,
+  // not that the machine was busy.
   expect(Number(loc.errors)).toBe(0);                                  // the pass was accepted every time
   expect(Number(loc.placed)).toBeGreaterThan(0.6 * Number(loc.sent));  // most stills are recognised
   expect(log.every((s) => s.pose.hasFix)).toBe(true);

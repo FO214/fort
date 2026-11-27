@@ -143,7 +143,10 @@ The HTTP API is listed in `docs/protocols.md`, section 6. In short:
 (`{url, token, scale}`): where each phone sends camera frames to be placed
 on the map, a short-lived pass that names that map only, and how much the
 map has been resized since its positioning database was built. Zombies
-prefer spawn points no player can see.
+prefer spawn points no player can see. The allowances made for GPS error
+shrink to suit a building: the helicopter's radius grows by at most 1 m
+(not 10), and the revive range by at most 2 m (not 25); and a phone the
+camera has not found yet reports no position at all.
 
 ## Settings
 

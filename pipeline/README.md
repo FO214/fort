@@ -202,10 +202,11 @@ the size of the build-to-build variation to expect.
 
 Through the app (`../mobile/e2e/positioning.spec.ts`: the house's second
 walk shown to the app's camera, the app asking this service about once a
-second and carrying its position on steps in between), over 65 seconds: 62
-of 70 stills placed, a round trip of 0.2 s, position error 0.28 m median
-and 0.48 m at the 90th percentile, heading error 0.3 degrees median. Nearly
-all of that error is the app's walking between answers, not the answers.
+second and carrying its position on steps in between), over 65 seconds, in
+four runs on a quiet machine: 62 to 66 of 70 stills placed, a round trip of
+0.2 s, position error 0.28 to 0.30 m median and 0.48 to 0.54 m at the 90th
+percentile, heading error 0.3 to 2.6 degrees median. Nearly all of that
+error is the app's walking between answers, not the answers.
 
 Measured on a 4-core CPU with 15 GB of memory and no GPU, on the synthetic
 scans only. Each column is one scan built from scratch with
