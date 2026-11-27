@@ -1,0 +1,23 @@
+# Versions the pipeline was developed and tested with (Python 3.13, Linux x86-64).
+
+# The pipeline and the localisation service
+numpy==2.5.5
+scipy==1.18.1
+opencv-python-headless==5.1.0.95
+pycolmap==4.2.1
+scikit-image==0.26.0
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+
+# Storage and deployment
+supabase==2.34.0
+modal==1.6.4
+
+# Tests and the comparison pictures
+pytest==9.2.0
+httpx==0.28.1
+matplotlib==3.11.2
+
+# The GPU splat stage additionally needs torch and gsplat (installed only in
+# the Modal GPU image; never installed or run on the development machine).

@@ -1,0 +1,225 @@
+# FortIRL mapping pipeline
+
+A player walks through a building filming with their phone. This pipeline
+turns that scan into:
+
+* `map.json`: a floor plan the game server loads (walls, doors, a route graph
+  for zombies, spawn points, a start and an extraction point);
+* `loc.npz`: a positioning database, so that later one camera frame is enough
+  for a phone to find where it is on that map, with no GPS;
+* `preview.png`: the floor plan as a picture.
+
+It also contains the localisation service the app calls during a match
+(`POST /localize`), and a thin wrapper to run all of it on Modal.
+
+The contracts it implements are in `docs/protocols.md`, sections 2 (scan),
+3 (map) and 4 (localisation service).
+
+**Read this first:** everything measured below was measured on synthetic,
+rendered scans, on a 4-core CPU. No real phone video has been through this
+code. See "What has not been verified".
+
+## How it works
+
+| Stage | File | What it does |
+|---|---|---|
+| scan | `fortmap/scan.py` | Reads the upload (mp4 clips with motion logs, or a folder of frames) and picks about 3 sharp frames a second, at most 340, long side 960 px. |
+| features | `fortmap/features.py` | SIFT keypoints (OpenCV), stored as RootSIFT bytes. One seam (`FeatureBackend`) for a different extractor later. |
+| matching | `fortmap/pairs.py` | Matches each frame with the 10 after it, plus loop closures: the most similar-looking frames from elsewhere in the walk (VLAD vectors learnt from the scan itself; no downloaded vocabulary). |
+| sfm | `fortmap/sfm.py` | COLMAP incremental mapping through pycolmap: camera path and a cloud of 3D points. Refuses a model whose camera path jumps about (a reconstruction that came apart). |
+| level | `fortmap/level.py` | Finds up (gravity log or camera axes, refined by the plane the cameras lie in), the floor (where the points stop), and the scale (phone height over camera height; step count as a cross-check). Turns the model so walls run along the axes. Never mirrors. |
+| floorplan | `fortmap/floorplan.py` | Casts every camera-to-point sight line across a 10 cm grid: cells crossed are free, cells where points land are solid. Walkable space is the free piece containing the camera path. Its edge, simplified, is the walls. Gaps in walls under 1.3 m are doors. |
+| graph | `fortmap/navgraph.py` | Route nodes on the skeleton of the walkable space, at doors and beside doors; edges where the game server's own `Nav.clear` says so; spawn points; helicopter at the far end. Then test walkers are run and nodes added wherever one fails. |
+| locdb | `fortmap/locdb.py` | Keeps the well-observed 3D points with one averaged descriptor each. |
+| validate | `fortmap/validate.py` | Loads the map with the server's `MapData.from_dict`, checks every rule in protocols section 3, and runs test walkers steered by the server's `Nav.waypoint`. A map that fails is not written. |
+| preview | `fortmap/preview.py` | Draws `preview.png`. |
+
+Afterwards:
+
+* `fortmap/localize.py` finds one frame's pose: SIFT, match against the
+  landmarks, PnP with RANSAC, refine, sanity checks.
+* `fortmap/serve.py` is the HTTP service around it.
+* `fortmap/job.py` does one scan against storage (download, build, upload,
+  report to the game server); `fortmap/storage.py` is the storage seam.
+* `fortmap/splat.py` is the optional Gaussian splat (GPU; not run, see below).
+* `modal_app.py` wires `job.py` and `serve.py` into Modal.
+
+The game server's map and route code (`backend/app/mapdata.py`,
+`backend/app/nav.py`) is imported, not copied: the pipeline puts `backend/`
+on the path (`fortmap/server_rules.py`). Set `FORT_BACKEND_DIR` if the
+backend is elsewhere.
+
+## Run it locally
+
+Needs Python 3.13 and `ffmpeg` (only for mp4 scans).
+
+```bash
+cd pipeline
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# Build a map from a scan folder (either layout from protocols section 2)
+.venv/bin/python -m fortmap.run --scan data/house/scan --out data/house/out --map-id house
+
+# Start the localisation service on a folder of maps: DIR/{map_id}/map.json + loc.npz
+.venv/bin/python -m fortmap.serve --maps data/maps --port 8100
+```
+
+`fortmap.run` prints the time each stage took and writes `map.json`,
+`loc.npz`, `preview.png` and `report.json` to the output folder. Add
+`--reuse` to skip the slow stages when the work folder already holds a
+reconstruction of the same frames.
+
+Ask the service where a frame was taken:
+
+```bash
+python3 - <<'EOF'
+import base64, json, urllib.request
+body = {"map_id": "house", "fov_h_deg": 68,
+        "image_b64": base64.b64encode(open("data/house/queries/000.jpg", "rb").read()).decode()}
+req = urllib.request.Request("http://localhost:8100/localize", json.dumps(body).encode(), {"Content-Type": "application/json"})
+print(urllib.request.urlopen(req).read().decode())
+EOF
+```
+
+## Synthetic scans and tests
+
+There is no real scan in the repository, so the pipeline is tested on
+rendered ones. `synth/` is a Node script that builds two procedural
+buildings with three.js in headless Chromium and writes, for each, a scan
+and the ground truth:
+
+* `house`: about 12 x 9 m, five rooms off a hallway.
+* `office`: about 18 x 10 m, eight rooms round a ring corridor, so the walk
+  comes back to where it started.
+
+```bash
+# Everything, into pipeline/data/ (git-ignored). About three minutes.
+# Needs Node with Playwright and three.js; by default three.js is taken from
+# ../mobile/node_modules, or set THREE_NODE_MODULES=/path/to/node_modules.
+./synth/make_data.sh
+```
+
+Per building it writes `scan/` (frames layout: about 280 frames at 3 a
+second, 960 x 540, 68 degree field of view, with gravity and step counts),
+`truth.json` (every camera pose, the walls, doors, outline and furniture),
+`queries/` (80 held-out frames at other positions, heights and headings),
+and `walk/` (a second continuous walk with poses ten times a second, for an
+app end-to-end test). The house also gets `scan_clips/`: the same walk as
+mp4 clips with motion logs, the format a phone uploads. The pose convention
+is written at the top of `synth/generate.cjs` and inside `truth.json`.
+
+```bash
+.venv/bin/python -m pytest              # builds the maps on first run, then asserts on measured accuracy
+.venv/bin/python -m tools.evaluate      # prints the results table below, writes data/results.json, fills data/maps/
+.venv/bin/python -m tools.compare       # draws data/<building>/out/compare.png: the map over the true walls
+```
+
+The first test run builds three maps with the real pipeline (about four
+minutes each on four cores). The reconstruction is cached under
+`data/<building>/out*/work`, so later runs take about a minute.
+
+## Measured results
+
+@@RESULTS@@
+
+## What has not been verified
+
+* **Real phone video.** Everything above is rendered: sharp, evenly lit, no
+  motion blur, no rolling shutter, no lens distortion, no auto-exposure, and
+  every surface is covered in texture. Real rooms have blank walls, glass
+  and repeated furniture. Expect fewer frames placed, sparser walls, and
+  localisation errors of decimetres rather than millimetres. The thresholds
+  (`MIN_POINTS_HIT`, `MIN_INLIERS`, the sigma scaling) are tuned on
+  synthetic data only.
+* **Modal.** `modal_app.py` imports cleanly with `modal` installed and
+  registers its three functions, but has never been deployed or run: there
+  was no Modal account. The image build, the volume, the secret and the web
+  endpoint are untested.
+* **The Gaussian splat.** `fortmap/splat.py`'s training loop has never been
+  executed: it needs a CUDA GPU, `torch` and `gsplat`. Tested: the cameras
+  and starting points it is given (they reproject onto the observed
+  keypoints to within a pixel), the `.ply` writer, and that it refuses
+  cleanly without a GPU.
+* **Supabase storage.** `SupabaseStorage` uses the official `supabase`
+  package and has been run only against a stand-in client in the tests.
+  `LocalStorage` is tested for real.
+* **LiDAR.** `scan.json` records whether the phone has it; nothing uses it.
+* **More than one floor, ramps and stairs.** The level stage assumes one
+  flat floor.
+* **The hook receiver.** `POST /hooks/pipeline` is exercised against a
+  pretend server in the tests; the real game server's handler did not exist
+  when this was written.
+
+## Known limits and choices worth knowing
+
+* A stretch of the walk that is tied to the rest by only a few matches (the
+  camera swung past a blank surface at arm's length) can be reconstructed at
+  the wrong size. The pipeline detects the resulting jumps in the camera
+  path and fails with a message asking for a slower scan, rather than emit a
+  distorted map. This happened with an earlier, more hurried version of the
+  synthetic office walk.
+* Furniture lower than the camera that gives few points (a coffee table)
+  ends up as floor, not as walls. Tall furniture becomes walls. For a game
+  where walls block shots and sight this is arguably right, but zombies will
+  walk through the table.
+* Each real wall appears as two lines, one per face, 0.2 to 0.3 m apart.
+* The localisation service is given only a `map_id`, while maps are stored
+  under `maps/{user_id}/{map_id}/`. The Modal endpoint finds the owner by
+  looking in each user's folder the first time a map is asked for. Fine for
+  a few dozen users; a lookup table would be needed beyond that.
+* `loc.scale` in `map.json` is read as "the map was stretched by this factor
+  after it was built": landmark positions are multiplied by it on loading.
+* On Modal the localisation endpoint requires `Authorization: Bearer
+  <token>` only if the secret also defines `LOCALIZE_TOKEN`.
+
+## Licences of the main dependencies
+
+| Package | Licence | Notes |
+|---|---|---|
+| COLMAP / pycolmap | BSD 3-Clause | structure from motion |
+| OpenCV (`opencv-python-headless`) | Apache 2.0 | SIFT (patent expired in 2020), PnP, image I/O |
+| NumPy, SciPy | BSD 3-Clause | |
+| scikit-image | BSD 3-Clause | skeleton, contours, shortest paths |
+| FastAPI, Pydantic | MIT | |
+| Uvicorn | BSD 3-Clause | |
+| supabase (Python) | MIT | |
+| modal (client) | Apache 2.0 | |
+| gsplat | Apache 2.0 | splat training; GPU image only. The Inria reference implementation is not used: its licence is non-commercial. |
+| PyTorch | BSD 3-Clause | GPU image only |
+| three.js, Playwright | MIT, Apache 2.0 | synthetic data only |
+| matplotlib, pytest, httpx | PSF-style, MIT, BSD 3-Clause | development only |
+
+## Deploying to Modal (not yet done by anyone)
+
+```bash
+pip install modal
+modal setup                                   # log in once
+modal secret create fortirl \
+    SUPABASE_URL=https://YOUR-PROJECT.supabase.co \
+    SUPABASE_SERVICE_KEY=... \
+    SUPABASE_BUCKET=fortirl \
+    PIPELINE_HOOK_SECRET=the-same-secret-the-game-server-has \
+    SERVER_URL=https://your-game-server.example
+modal deploy pipeline/modal_app.py            # run from the repository root
+```
+
+That deploys the app `fortirl-maps` with:
+
+* `process_scan(scan_ref)`, where `scan_ref` is `{"user_id", "scan_id",
+  "map_id", "bucket"}`. The game server starts it with
+  `modal.Function.from_name("fortirl-maps", "process_scan").spawn(scan_ref)`.
+  It downloads `scans/{user_id}/{scan_id}/`, builds the map, uploads
+  `maps/{user_id}/{map_id}/map.json`, `loc.npz` and `preview.png`, and
+  starts the splat job.
+* `train_splat(scan_ref)` on a GPU, which uploads `splat.ply`.
+* `localize`, the web endpoint for `POST /localize`, `GET /health` and
+  `POST /warm`. Modal prints its URL on deploy.
+
+Progress goes to `POST {SERVER_URL}/hooks/pipeline` as JSON
+`{"scan_id", "status", "stage", "fraction", "map", "files", "error"}` with
+header `X-Fort-Signature`, the hex HMAC-SHA256 of the raw body under
+`PIPELINE_HOOK_SECRET`. `status` goes `processing` (many times), then
+`playable` (with the whole `map.json` in `map`), then `complete` when the
+splat is up (or could not be made: `files.splat` is then null and `error`
+says why). A scan that cannot be processed ends in `failed` with the reason.
