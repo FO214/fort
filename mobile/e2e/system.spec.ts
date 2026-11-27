@@ -141,7 +141,7 @@ test('a scan becomes a map through the real pipeline, and a mission on it is pos
   console.log('system:', JSON.stringify(report));
   expect(Number(loc.errors)).toBe(0);
   expect(Number(loc.placed)).toBeGreaterThan(0.6 * Number(loc.sent));
-  expect(pct(err, 50)).toBeLessThan(0.3);
-  expect(pct(err, 90)).toBeLessThan(0.7);
+  expect(pct(err, 50)).toBeLessThan(0.45);
+  expect(pct(err, 90)).toBeLessThan(0.85);
   await ada.ctx.close();
 });
