@@ -112,6 +112,9 @@ ctx = Context.from_config(Config.from_env())
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    wrong = ctx.cfg.problems()
+    if wrong:
+        raise RuntimeError("The server's settings are not usable:\n  - " + "\n  - ".join(wrong))
     hub.start()
     if ctx.cfg.database_url:
         ctx.store = await PgStore.connect(ctx.cfg.database_url)
