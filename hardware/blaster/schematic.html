@@ -1,0 +1,349 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Barlow Condensed'; font-weight: 700; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/barlow-condensed/700Bold/BarlowCondensed_700Bold.ttf'); }
+  @font-face { font-family: 'Barlow Condensed'; font-weight: 600; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/barlow-condensed/600SemiBold/BarlowCondensed_600SemiBold.ttf'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 400; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/ibm-plex-sans/400Regular/IBMPlexSans_400Regular.ttf'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 500; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/ibm-plex-sans/500Medium/IBMPlexSans_500Medium.ttf'); }
+  @font-face { font-family: 'IBM Plex Sans'; font-weight: 600; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/ibm-plex-sans/600SemiBold/IBMPlexSans_600SemiBold.ttf'); }
+  @font-face { font-family: 'IBM Plex Mono'; font-weight: 500; src: url('file:///home/user/fort/mobile/node_modules/@expo-google-fonts/ibm-plex-mono/500Medium/IBMPlexMono_500Medium.ttf'); }
+  html, body { margin: 0; background: #101211; }
+  svg { display: block; margin: 0 0 40px; }
+  .title { font: 700 58px 'Barlow Condensed'; fill: #E9E7DE; letter-spacing: 1px; }
+  .sub { font: 400 19px 'IBM Plex Sans'; fill: #A9A79D; }
+  .over { font: 600 20px 'Barlow Condensed'; fill: #D4A34F; letter-spacing: 2.2px; }
+  .lab { font: 500 17px 'IBM Plex Sans'; fill: #E9E7DE; }
+  .dim { font: 400 15px 'IBM Plex Sans'; fill: #A9A79D; }
+  .mono { font: 500 14px 'IBM Plex Mono'; fill: #E9E7DE; }
+  .monod { font: 500 13px 'IBM Plex Mono'; fill: #A9A79D; }
+  .big { font: 700 26px 'Barlow Condensed'; fill: #E9E7DE; letter-spacing: 1.2px; }
+  .lead { stroke: #6E6D66; stroke-width: 1.3; fill: none; }
+  .body { fill: #232725; stroke: #E9E7DE; stroke-width: 2.2; stroke-linejoin: round; }
+  .body2 { fill: #2C312E; stroke: #E9E7DE; stroke-width: 2.2; stroke-linejoin: round; }
+  .wire { stroke: #E9E7DE; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .pwr { stroke: #D4A34F; stroke-width: 2.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .opt { stroke: #8C8B82; stroke-width: 2; fill: none; stroke-dasharray: 7 6; stroke-linecap: round; }
+  .blk { fill: #181B1A; stroke: #5A5F5B; stroke-width: 2; }
+  .dot { fill: #E9E7DE; }
+</style></head>
+<body>
+
+<!-- =============================================================== THE BLASTER -->
+<svg id="gun" width="1600" height="1000" viewBox="0 0 1600 1000" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1600" height="1000" fill="#101211"/>
+  <!-- faint diagonal texture, as in the app -->
+  <g opacity="0.05" stroke="#E9E7DE" stroke-width="60">
+    <line x1="-100" y1="900" x2="700" y2="-100"/><line x1="500" y1="1100" x2="1500" y2="-100"/><line x1="1100" y1="1100" x2="1900" y2="100"/>
+  </g>
+
+  <text x="60" y="84" class="title">FORTIRL BLASTER</text>
+  <text x="60" y="116" class="sub">Concept, compact rifle shape. Left: from the side, with the body cut away. Right: what the player sees from behind.</text>
+  <line x1="60" y1="140" x2="1540" y2="140" stroke="#343836" stroke-width="1.5"/>
+  <line x1="1040" y1="170" x2="1040" y2="930" stroke="#343836" stroke-width="1.5"/>
+
+  <!-- ---------------------------------------------------- side view -->
+  <!-- camera sight line -->
+  <line x1="618" y1="296" x2="985" y2="296" stroke="#D4A34F" stroke-width="1.6" stroke-dasharray="3 9" stroke-linecap="round"/>
+  <path d="M 985 296 l -12 -6 v 12 z" fill="#D4A34F"/>
+
+  <!-- stock: short, skeleton, with a rubber butt pad -->
+  <path d="M 312 458 L 198 454 Q 178 454 178 474 L 174 546 Q 174 562 190 558 L 312 508 Z" class="body"/>
+  <path d="M 290 474 L 210 471 L 206 532 Z" fill="#101211" stroke="#E9E7DE" stroke-width="1.8" stroke-linejoin="round"/>
+  <rect x="162" y="456" width="16" height="104" rx="6" class="body2"/>
+  <rect x="306" y="456" width="30" height="54" rx="4" class="body2"/>
+
+  <!-- upper: receiver and handguard in one piece, flat rail along the top -->
+  <path d="M 332 452 H 800 L 814 466 V 494 L 802 506 H 612 L 602 514 H 332 Z" class="body"/>
+  <rect x="340" y="440" width="454" height="13" rx="3" class="body2"/>
+  <g stroke="#E9E7DE" stroke-width="1.2" opacity="0.45">
+    <line x1="362" y1="440" x2="362" y2="453"/><line x1="380" y1="440" x2="380" y2="453"/><line x1="398" y1="440" x2="398" y2="453"/><line x1="416" y1="440" x2="416" y2="453"/><line x1="434" y1="440" x2="434" y2="453"/>
+    <line x1="676" y1="440" x2="676" y2="453"/><line x1="694" y1="440" x2="694" y2="453"/><line x1="712" y1="440" x2="712" y2="453"/><line x1="730" y1="440" x2="730" y2="453"/><line x1="748" y1="440" x2="748" y2="453"/><line x1="766" y1="440" x2="766" y2="453"/>
+  </g>
+  <!-- handguard slots, charging handle, an amber stripe -->
+  <g fill="#101211" stroke="#E9E7DE" stroke-width="1.6"><path d="M 646 470 h 26 l -6 16 h -26 z"/><path d="M 686 470 h 26 l -6 16 h -26 z"/><path d="M 726 470 h 26 l -6 16 h -26 z"/><path d="M 766 470 h 26 l -6 16 h -26 z"/></g>
+  <rect x="356" y="464" width="30" height="9" rx="3" class="body2"/>
+  <rect x="352" y="498" width="68" height="5" fill="#D4A34F"/>
+
+  <!-- short barrel with an orange tip -->
+  <rect x="814" y="472" width="72" height="16" class="body2"/>
+  <rect x="884" y="465" width="46" height="30" rx="6" fill="#E8742A" stroke="#E9E7DE" stroke-width="2"/>
+  <g stroke="#101211" stroke-width="2.4" opacity="0.6"><line x1="897" y1="471" x2="897" y2="489"/><line x1="907" y1="471" x2="907" y2="489"/><line x1="917" y1="471" x2="917" y2="489"/></g>
+
+  <!-- lower: receiver, magazine well, grip, trigger guard -->
+  <path d="M 386 512 H 602 V 562 H 518 V 546 H 386 Z" class="body"/>
+  <path d="M 394 546 L 444 546 L 422 676 Q 420 688 408 688 L 368 688 Q 354 688 358 674 Z" class="body"/>
+  <g stroke="#E9E7DE" stroke-width="1.4" opacity="0.35"><line x1="392" y1="590" x2="432" y2="584"/><line x1="388" y1="614" x2="428" y2="608"/><line x1="384" y1="638" x2="424" y2="632"/><line x1="380" y1="662" x2="420" y2="656"/></g>
+  <path d="M 446 546 Q 440 600 478 600 L 496 600 Q 518 600 518 562" fill="none" stroke="#E9E7DE" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="410" cy="529" r="4" fill="#101211" stroke="#E9E7DE" stroke-width="1.6"/>
+
+  <!-- magazine: where it hangs when dropped (dashed), and seated -->
+  <path d="M 527 580 L 583 580 L 597 686 Q 598 696 588 696 L 546 696 Q 536 696 535 686 Z" fill="none" stroke="#8C8B82" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <path d="M 527 562 L 583 562 L 597 668 Q 598 678 588 678 L 546 678 Q 536 678 535 668 Z" class="body2"/>
+  <g stroke="#E9E7DE" stroke-width="1.5" opacity="0.5"><line x1="533" y1="600" x2="587" y2="600"/><line x1="535" y1="624" x2="590" y2="624"/><line x1="537" y1="648" x2="593" y2="648"/></g>
+  <!-- slap-up arrow -->
+  <path d="M 622 690 V 630" stroke="#D4A34F" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M 622 620 l -8 14 h 16 z" fill="#D4A34F"/>
+
+  <!-- cut-away window over the module -->
+  <rect x="442" y="460" width="166" height="98" rx="8" fill="#0A0C0B" stroke="#6E6D66" stroke-width="1.4" stroke-dasharray="6 5"/>
+
+  <!-- the module, with its two sensors -->
+  <rect x="472" y="472" width="112" height="54" rx="5" fill="#3A2F17" stroke="#D4A34F" stroke-width="2.4"/>
+  <rect x="506" y="482" width="40" height="24" rx="2" fill="#101211" stroke="#D4A34F" stroke-width="1.4"/>
+  <rect x="472" y="510" width="16" height="16" fill="#D4A34F"/><text x="480" y="523" text-anchor="middle" style="font:700 13px 'IBM Plex Sans';fill:#101211">1</text>
+  <rect x="568" y="510" width="16" height="16" fill="#D4A34F"/><text x="576" y="523" text-anchor="middle" style="font:700 13px 'IBM Plex Sans';fill:#101211">2</text>
+
+  <!-- trigger: blade, pivot, upper arm with its magnet -->
+  <path d="M 460 548 Q 452 574 464 592 L 475 588 Q 466 572 473 550 Z" class="body2"/>
+  <line x1="466" y1="546" x2="458" y2="524" stroke="#E9E7DE" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="466" cy="546" r="4.5" fill="#101211" stroke="#E9E7DE" stroke-width="2"/>
+  <circle cx="457" cy="520" r="7.5" fill="#C4574C" stroke="#E9E7DE" stroke-width="1.5"/>
+  <path d="M 452 506 Q 458 496 468 500" stroke="#C4574C" stroke-width="1.8" fill="none"/><path d="M 472 503 l -10 -2 l 6 -8 z" fill="#C4574C"/>
+
+  <!-- magazine magnet: seated just under sensor 2 -->
+  <circle cx="576" cy="544" r="7.5" fill="#C4574C" stroke="#E9E7DE" stroke-width="1.5"/>
+
+  <!-- phone clamp and phone (seen end on: its short end faces us), forward of the middle -->
+  <rect x="560" y="419" width="88" height="21" rx="5" class="body2"/>
+  <line x1="640" y1="421" x2="618" y2="338" stroke="#E9E7DE" stroke-width="5" stroke-linecap="round"/>
+  <rect x="582" y="316" width="42" height="104" rx="8" fill="none" stroke="#8C8B82" stroke-width="1.8" stroke-dasharray="6 5"/>
+  <rect x="594" y="262" width="18" height="157" rx="6" fill="#0A0C0B" stroke="#E9E7DE" stroke-width="2.2"/>
+  <line x1="594.5" y1="272" x2="594.5" y2="408" stroke="#7FB2C9" stroke-width="3"/>
+  <rect x="612" y="282" width="6" height="28" rx="2" fill="#2C312E" stroke="#E9E7DE" stroke-width="1.4"/>
+
+  <!-- USB-C plug in the phone's end, and the cable down into the body -->
+  <path d="M 603 356 V 400 C 603 436 590 447 566 447 H 548 C 532 447 528 458 528 472" class="pwr"/>
+  <rect x="596" y="330" width="14" height="28" rx="4" fill="#D4A34F" stroke="#101211" stroke-width="1"/>
+
+  <!-- Bluetooth from the module -->
+  <g fill="none" stroke="#7FB2C9" stroke-width="2" stroke-linecap="round">
+    <path d="M 480 430 q 10 -8 20 0"/><path d="M 472 420 q 18 -15 36 0"/><path d="M 464 410 q 26 -22 52 0"/>
+  </g>
+
+  <!-- callouts -->
+  <text x="300" y="222" class="over">PHONE</text>
+  <text x="300" y="246" class="lab">Sideways in the clamp.</text>
+  <text x="300" y="268" class="lab">The screen faces you.</text>
+  <path d="M 492 256 L 590 296" class="lead"/><circle cx="590" cy="296" r="3.2" fill="#6E6D66"/>
+
+  <text x="300" y="336" class="over">CLAMP</text>
+  <text x="300" y="360" class="lab">Spring jaws with rubber pads.</text>
+  <text x="300" y="382" class="lab">Fits big phones in cases.</text>
+  <path d="M 542 366 L 580 376" class="lead"/><circle cx="580" cy="376" r="3.2" fill="#6E6D66"/>
+
+  <text x="680" y="240" class="over">CAMERA</text>
+  <text x="680" y="264" class="lab">Looks straight down the barrel.</text>
+
+  <text x="680" y="344" class="over">USB-C CABLE</text>
+  <text x="680" y="368" class="lab">Power from the phone.</text>
+  <path d="M 674 362 L 606 390" class="lead"/><circle cx="606" cy="390" r="3.2" fill="#6E6D66"/>
+
+  <text x="846" y="404" class="over">ORANGE TIP</text>
+  <text x="846" y="428" class="lab">So it reads as a toy.</text>
+  <path d="M 890 438 L 904 462" class="lead"/><circle cx="904" cy="462" r="3.2" fill="#6E6D66"/>
+
+  <text x="660" y="556" class="over">MODULE</text>
+  <text x="660" y="580" class="lab">One small board, two magnet sensors.</text>
+  <text x="660" y="602" class="lab">Tells the app over Bluetooth.</text>
+  <path d="M 654 566 L 588 524" class="lead"/><circle cx="588" cy="524" r="3.2" fill="#6E6D66"/>
+
+  <text x="660" y="664" class="over">MAGAZINE = RELOAD</text>
+  <text x="660" y="688" class="lab">It carries a magnet. Slap it up into the</text>
+  <text x="660" y="710" class="lab">gun and the magnet reaches sensor 2.</text>
+
+  <text x="60" y="636" class="over">TRIGGER = FIRE</text>
+  <text x="60" y="660" class="lab">It carries a magnet. Pull, and the</text>
+  <text x="60" y="682" class="lab">magnet swings past sensor 1.</text>
+  <path d="M 322 668 C 380 720 470 700 470 596" class="lead"/><circle cx="470" cy="596" r="3.2" fill="#6E6D66"/>
+
+  <rect x="60" y="790" width="900" height="128" rx="6" fill="#181B1A" stroke="#343836" stroke-width="1.5"/>
+  <text x="84" y="826" class="big">COMPACT RIFLE SHAPE. THE GUN IS JUST PLASTIC</text>
+  <text x="84" y="856" class="lab">Target size about 45 cm long, 3D printed in three pieces.</text>
+  <text x="84" y="880" class="lab">No battery, no switch, no wires to anything that moves.</text>
+  <text x="84" y="904" class="lab">Everything electrical is the one module, and the phone powers it.</text>
+  <g transform="translate(726 826)">
+    <circle cx="10" cy="10" r="8" fill="#C4574C" stroke="#E9E7DE" stroke-width="1.5"/><text x="28" y="15" class="dim">magnet</text>
+    <rect x="2" y="30" width="16" height="16" fill="#D4A34F"/><text x="28" y="43" class="dim">magnet sensor</text>
+    <line x1="0" y1="66" x2="20" y2="66" stroke="#D4A34F" stroke-width="2.6"/><text x="28" y="71" class="dim">power cable</text>
+  </g>
+
+  <!-- ---------------------------------------------------- from behind -->
+  <text x="1076" y="196" class="over">FROM BEHIND</text>
+
+  <!-- gun: receiver end and grip -->
+  <path d="M 1284 590 L 1316 590 L 1313 716 Q 1312 726 1304 726 L 1296 726 Q 1288 726 1287 716 Z" class="body"/>
+  <rect x="1270" y="470" width="60" height="124" rx="12" class="body"/>
+  <rect x="1278" y="482" width="44" height="100" rx="8" class="body2"/>
+  <!-- clamp: base, uprights, jaws that leave the port clear -->
+  <rect x="1078" y="446" width="444" height="18" rx="6" class="body2"/>
+  <rect x="1282" y="460" width="36" height="14" class="body2"/>
+  <rect x="1078" y="400" width="14" height="50" class="body2"/><rect x="1508" y="400" width="14" height="50" class="body2"/>
+  <rect x="1074" y="262" width="22" height="150" rx="7" class="body2"/>
+  <rect x="1504" y="262" width="22" height="50" rx="7" class="body2"/><rect x="1504" y="362" width="22" height="50" rx="7" class="body2"/>
+
+  <!-- phone, screen on -->
+  <rect x="1092" y="238" width="416" height="200" rx="22" fill="#0A0C0B" stroke="#E9E7DE" stroke-width="2.4"/>
+  <clipPath id="scr"><rect x="1102" y="248" width="396" height="180" rx="14"/></clipPath>
+  <g clip-path="url(#scr)">
+    <rect x="1102" y="248" width="396" height="180" fill="#3B3D3A"/>
+    <!-- a corridor -->
+    <polygon points="1102,248 1250,300 1250,376 1102,428" fill="#4A4C48"/>
+    <polygon points="1498,248 1350,300 1350,376 1498,428" fill="#4A4C48"/>
+    <polygon points="1102,428 1250,376 1350,376 1498,428" fill="#262826"/>
+    <polygon points="1102,248 1250,300 1350,300 1498,248" fill="#55574F"/>
+    <rect x="1250" y="300" width="100" height="76" fill="#33363A"/>
+    <rect x="1130" y="300" width="34" height="98" fill="#33291F"/><rect x="1436" y="300" width="34" height="98" fill="#33291F"/>
+    <!-- a blocky zombie -->
+    <g>
+      <rect x="1288" y="298" width="24" height="24" fill="#4C7A3F"/><rect x="1292" y="307" width="5" height="3" fill="#101211"/><rect x="1303" y="307" width="5" height="3" fill="#101211"/>
+      <rect x="1286" y="322" width="28" height="34" fill="#21A0A5"/>
+      <rect x="1274" y="324" width="12" height="12" fill="#4C7A3F"/><rect x="1314" y="324" width="12" height="12" fill="#4C7A3F"/>
+      <rect x="1288" y="356" width="11" height="34" fill="#4A3AA0"/><rect x="1301" y="356" width="11" height="34" fill="#4A3AA0"/>
+    </g>
+    <!-- crosshair -->
+    <g stroke="#D4A34F" stroke-width="2.4" stroke-linecap="square" fill="none">
+      <line x1="1300" y1="318" x2="1300" y2="328"/><line x1="1300" y1="348" x2="1300" y2="358"/><line x1="1280" y1="338" x2="1290" y2="338"/><line x1="1310" y1="338" x2="1320" y2="338"/>
+      <path d="M 1276 322 v -8 h 8"/><path d="M 1324 322 v -8 h -8"/><path d="M 1276 354 v 8 h 8"/><path d="M 1324 354 v 8 h -8"/>
+    </g>
+    <circle cx="1300" cy="338" r="2.2" fill="#D4A34F"/>
+    <!-- HUD plates -->
+    <rect x="1110" y="256" width="92" height="26" fill="#101211" opacity="0.86"/><rect x="1116" y="272" width="80" height="4" fill="#9FB37A"/><text x="1116" y="268" style="font:600 10px 'Barlow Condensed';fill:#E9E7DE;letter-spacing:1px">YOU  100</text>
+    <rect x="1392" y="256" width="98" height="26" fill="#101211" opacity="0.86"/><text x="1484" y="268" text-anchor="end" style="font:700 11px 'Barlow Condensed';fill:#E9E7DE;letter-spacing:1px">WAVE 3</text><text x="1484" y="279" text-anchor="end" style="font:700 11px 'Barlow Condensed';fill:#E9E7DE;letter-spacing:1px">7 ZOMBIES</text>
+    <rect x="1110" y="386" width="78" height="34" fill="#101211" opacity="0.86"/><text x="1116" y="412" style="font:700 24px 'Barlow Condensed';fill:#E9E7DE">10</text><text x="1144" y="412" style="font:600 13px 'Barlow Condensed';fill:#A9A79D">/ 10</text>
+  </g>
+
+  <!-- plug in the phone's end, cable into the body -->
+  <path d="M 1534 337 C 1572 337 1572 360 1572 396 V 486 C 1572 512 1552 516 1520 516 H 1330" class="pwr"/>
+  <rect x="1506" y="326" width="30" height="22" rx="5" fill="#D4A34F" stroke="#101211" stroke-width="1"/>
+
+  <text x="1076" y="790" class="over">WHAT YOU SEE</text>
+  <text x="1076" y="814" class="lab">Your own camera, with the game on top.</text>
+  <text x="1076" y="836" class="lab">The phone is the screen and the sight.</text>
+  <text x="1076" y="880" class="over">THE JAWS LEAVE THE PORT CLEAR</text>
+  <text x="1076" y="904" class="lab">The cable plugs into the phone's end</text>
+  <text x="1076" y="926" class="lab">and drops into the body.</text>
+
+  <text x="60" y="966" class="dim">Concept only. Proportions and part positions are illustrative; nothing here has been built or tested yet.</text>
+</svg>
+
+<!-- =============================================================== THE SCHEMATIC -->
+<svg id="schematic" width="1600" height="1000" viewBox="0 0 1600 1000" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- ground: drawn hanging from (0,0) -->
+    <g id="gnd"><line x1="0" y1="0" x2="0" y2="14" stroke="#E9E7DE" stroke-width="2.2"/><line x1="-13" y1="14" x2="13" y2="14" stroke="#E9E7DE" stroke-width="2.2"/><line x1="-8" y1="20" x2="8" y2="20" stroke="#E9E7DE" stroke-width="2.2"/><line x1="-3" y1="26" x2="3" y2="26" stroke="#E9E7DE" stroke-width="2.2"/></g>
+    <!-- 3.3 V flag: drawn standing on (0,0) -->
+    <g id="v33"><line x1="0" y1="0" x2="0" y2="-14" stroke="#D4A34F" stroke-width="2.4"/><line x1="-13" y1="-14" x2="13" y2="-14" stroke="#D4A34F" stroke-width="2.4"/><text x="0" y="-21" text-anchor="middle" style="font:500 13px 'IBM Plex Mono';fill:#D4A34F">3V3</text></g>
+  </defs>
+  <rect width="1600" height="1000" fill="#101211"/>
+  <text x="60" y="84" class="title">BLASTER MODULE · SCHEMATIC</text>
+  <text x="60" y="116" class="sub">Concept. One small board, two magnet sensors, powered through the phone's USB-C port.</text>
+  <line x1="60" y1="140" x2="1540" y2="140" stroke="#343836" stroke-width="1.5"/>
+
+  <!-- ---- USB-C plug -->
+  <rect x="70" y="250" width="200" height="360" rx="8" class="blk"/>
+  <text x="90" y="284" class="big">USB-C SOCKET</text>
+  <text x="90" y="306" class="dim">short cable to the phone</text>
+  <g class="mono">
+    <text x="258" y="345" text-anchor="end">VBUS</text><text x="258" y="405" text-anchor="end">D+</text><text x="258" y="445" text-anchor="end">D-</text>
+    <text x="258" y="505" text-anchor="end">CC1</text><text x="258" y="545" text-anchor="end">CC2</text><text x="258" y="595" text-anchor="end">GND</text>
+  </g>
+
+  <!-- ---- the board -->
+  <rect x="640" y="230" width="300" height="470" rx="8" fill="#181B1A" stroke="#D4A34F" stroke-width="2.4"/>
+  <text x="790" y="284" text-anchor="middle" class="big">BOARD</text>
+  <text x="790" y="306" text-anchor="middle" class="dim">ESP32-S3 Super Mini</text>
+  <text x="790" y="325" text-anchor="middle" class="dim">(an ESP32-C3 one works too)</text>
+  <rect x="716" y="420" width="148" height="52" rx="4" fill="#101211" stroke="#5A5F5B" stroke-width="1.6"/><text x="790" y="442" text-anchor="middle" class="monod">5 V in</text><text x="790" y="461" text-anchor="middle" class="monod">3.3 V regulator</text>
+  <rect x="716" y="492" width="148" height="52" rx="4" fill="#101211" stroke="#5A5F5B" stroke-width="1.6"/><text x="790" y="514" text-anchor="middle" class="monod">Bluetooth LE</text><text x="790" y="533" text-anchor="middle" class="monod">radio</text>
+  <g class="mono">
+    <text x="652" y="345">5V</text><text x="652" y="405">USB D+</text><text x="652" y="445">USB D-</text><text x="652" y="595">GND</text>
+    <text x="928" y="275" text-anchor="end">3V3</text><text x="928" y="365" text-anchor="end">GPIO 4</text><text x="928" y="525" text-anchor="end">GPIO 5</text>
+    <text x="928" y="625" text-anchor="end">GPIO 6</text><text x="928" y="675" text-anchor="end">GPIO 7</text>
+  </g>
+  <!-- antenna and Bluetooth -->
+  <line x1="790" y1="230" x2="790" y2="196" class="wire"/><path d="M 776 182 L 790 196 L 804 182" class="wire"/>
+  <g fill="none" stroke="#7FB2C9" stroke-width="2" stroke-linecap="round"><path d="M 818 190 q 10 -12 0 -24"/><path d="M 830 198 q 18 -20 0 -40"/><path d="M 842 206 q 26 -28 0 -56"/></g>
+  <text x="872" y="174" class="lab" style="fill:#7FB2C9">Bluetooth to the app:</text>
+  <text x="872" y="196" class="lab" style="fill:#7FB2C9">trigger down / up, reload</text>
+
+  <!-- ---- wires: plug to board -->
+  <path d="M 270 340 H 640" class="pwr"/>
+  <text x="455" y="328" text-anchor="middle" class="lab" style="fill:#D4A34F">5 V from the phone</text>
+  <path d="M 270 400 H 640" class="opt"/><path d="M 270 440 H 640" class="opt"/>
+  <text x="455" y="466" text-anchor="middle" class="dim">data lines: only for a wired mode (optional)</text>
+  <!-- CC resistors to ground -->
+  <path d="M 270 500 H 340" class="wire"/><rect x="340" y="489" width="70" height="22" fill="#101211" stroke="#E9E7DE" stroke-width="2.2"/><path d="M 410 500 H 480 V 562" class="wire"/>
+  <path d="M 270 540 H 340" class="wire"/><rect x="340" y="529" width="70" height="22" fill="#101211" stroke="#E9E7DE" stroke-width="2.2"/><path d="M 410 540 H 480" class="wire"/><circle cx="480" cy="540" r="4.5" class="dot"/><use href="#gnd" x="480" y="562"/>
+  <text x="375" y="505" text-anchor="middle" class="monod" style="fill:#E9E7DE">5.1k</text><text x="375" y="545" text-anchor="middle" class="monod" style="fill:#E9E7DE">5.1k</text>
+  <text x="322" y="650" class="dim">The two 5.1 kΩ resistors tell the phone</text>
+  <text x="322" y="670" class="dim">a device is attached, so it turns the</text>
+  <text x="322" y="690" class="dim">power on. A ready-made board has them.</text>
+  <!-- grounds -->
+  <path d="M 270 590 H 290 V 606" class="wire"/><use href="#gnd" x="290" y="606"/>
+  <path d="M 640 590 H 606 V 606" class="wire"/><use href="#gnd" x="606" y="606"/>
+
+  <!-- ---- 3V3 out of the board -->
+  <path d="M 940 270 H 990 V 256" class="pwr"/><use href="#v33" x="990" y="256"/>
+
+  <!-- ---- sensor 1: trigger -->
+  <rect x="1180" y="310" width="190" height="100" rx="6" fill="#181B1A" stroke="#D4A34F" stroke-width="2.2"/>
+  <text x="1290" y="366" text-anchor="middle" class="big">SENSOR 1</text><text x="1275" y="390" text-anchor="middle" class="dim">magnet switch · trigger</text>
+  <text x="1188" y="352" class="monod">OUT</text><text x="1238" y="327" class="monod">VCC</text><text x="1326" y="424" class="monod">GND</text>
+  <path d="M 940 360 H 1180" class="wire"/>
+  <path d="M 1230 310 V 288" class="pwr"/><use href="#v33" x="1230" y="288"/>
+  <path d="M 1310 410 V 424" class="wire"/><use href="#gnd" x="1310" y="424"/>
+  <!-- pull-up -->
+  <circle cx="1060" cy="360" r="4.5" class="dot"/><path d="M 1060 360 V 334" class="wire"/><rect x="1049" y="278" width="22" height="56" fill="#101211" stroke="#E9E7DE" stroke-width="2.2"/><path d="M 1060 278 V 262" class="pwr"/><use href="#v33" x="1060" y="262"/>
+  <text x="1082" y="311" class="monod" style="fill:#E9E7DE">10k</text>
+  <!-- magnet -->
+  <g transform="translate(1440 334)"><rect width="34" height="52" fill="#C4574C" stroke="#E9E7DE" stroke-width="1.6"/><rect x="34" width="34" height="52" fill="#5A5F5B" stroke="#E9E7DE" stroke-width="1.6"/><text x="17" y="32" text-anchor="middle" style="font:700 16px 'IBM Plex Sans';fill:#101211">N</text><text x="51" y="32" text-anchor="middle" style="font:700 16px 'IBM Plex Sans';fill:#E9E7DE">S</text></g>
+  <g fill="none" stroke="#C4574C" stroke-width="1.8" stroke-dasharray="3 5"><path d="M 1378 346 q 28 -16 56 0"/><path d="M 1378 374 q 28 16 56 0"/></g>
+  <text x="1474" y="412" text-anchor="middle" class="dim">magnet on the trigger</text>
+
+  <!-- ---- sensor 2: reload -->
+  <rect x="1180" y="470" width="190" height="100" rx="6" fill="#181B1A" stroke="#D4A34F" stroke-width="2.2"/>
+  <text x="1290" y="526" text-anchor="middle" class="big">SENSOR 2</text><text x="1275" y="550" text-anchor="middle" class="dim">magnet switch · reload</text>
+  <text x="1188" y="512" class="monod">OUT</text><text x="1238" y="487" class="monod">VCC</text><text x="1326" y="584" class="monod">GND</text>
+  <path d="M 940 520 H 1180" class="wire"/>
+  <path d="M 1230 470 V 456" class="pwr"/><use href="#v33" x="1230" y="456"/>
+  <path d="M 1310 570 V 584" class="wire"/><use href="#gnd" x="1310" y="584"/>
+  <circle cx="1060" cy="520" r="4.5" class="dot"/><path d="M 1060 520 V 494" class="wire"/><rect x="1049" y="438" width="22" height="56" fill="#101211" stroke="#E9E7DE" stroke-width="2.2"/><path d="M 1060 438 V 424" class="pwr"/><use href="#v33" x="1060" y="424"/>
+  <text x="1082" y="471" class="monod" style="fill:#E9E7DE">10k</text>
+  <g transform="translate(1440 494)"><rect width="34" height="52" fill="#C4574C" stroke="#E9E7DE" stroke-width="1.6"/><rect x="34" width="34" height="52" fill="#5A5F5B" stroke="#E9E7DE" stroke-width="1.6"/><text x="17" y="32" text-anchor="middle" style="font:700 16px 'IBM Plex Sans';fill:#101211">N</text><text x="51" y="32" text-anchor="middle" style="font:700 16px 'IBM Plex Sans';fill:#E9E7DE">S</text></g>
+  <g fill="none" stroke="#C4574C" stroke-width="1.8" stroke-dasharray="3 5"><path d="M 1378 506 q 28 -16 56 0"/><path d="M 1378 534 q 28 16 56 0"/></g>
+  <text x="1474" y="572" text-anchor="middle" class="dim">magnet on the magazine</text>
+
+  <!-- ---- optional extras -->
+  <path d="M 940 620 H 1010" class="opt"/><rect x="1010" y="609" width="60" height="22" fill="#101211" stroke="#8C8B82" stroke-width="2" stroke-dasharray="5 4"/><text x="1040" y="625" text-anchor="middle" class="monod">330</text>
+  <path d="M 1070 620 H 1096" class="opt"/><path d="M 1096 608 L 1118 620 L 1096 632 Z" fill="none" stroke="#8C8B82" stroke-width="2"/><line x1="1118" y1="608" x2="1118" y2="632" stroke="#8C8B82" stroke-width="2"/>
+  <path d="M 1118 620 H 1162 V 628" class="opt"/><g opacity="0.6"><use href="#gnd" x="1162" y="628"/></g>
+  <text x="1192" y="625" class="dim">status light (optional)</text>
+  <path d="M 940 670 H 1010" class="opt"/><rect x="1010" y="652" width="126" height="36" rx="4" fill="#101211" stroke="#8C8B82" stroke-width="2" stroke-dasharray="5 4"/><text x="1073" y="675" text-anchor="middle" class="monod">driver + motor</text>
+  <text x="1192" y="675" class="dim">rumble when you fire (optional), run from 5 V</text>
+
+  <!-- ---- what happens -->
+  <line x1="60" y1="736" x2="1540" y2="736" stroke="#343836" stroke-width="1.5"/>
+  <text x="60" y="774" class="over">WHAT HAPPENS WHEN YOU PULL THE TRIGGER</text>
+  <g>
+    <rect x="60" y="792" width="150" height="62" rx="5" class="blk"/><text x="135" y="818" text-anchor="middle" class="lab">Trigger</text><text x="135" y="840" text-anchor="middle" class="lab">pulled</text>
+    <rect x="240" y="792" width="170" height="62" rx="5" class="blk"/><text x="325" y="818" text-anchor="middle" class="lab">Magnet reaches</text><text x="325" y="840" text-anchor="middle" class="lab">sensor 1</text>
+    <rect x="440" y="792" width="150" height="62" rx="5" class="blk"/><text x="515" y="818" text-anchor="middle" class="lab">GPIO 4</text><text x="515" y="840" text-anchor="middle" class="lab">goes low</text>
+    <rect x="620" y="792" width="200" height="62" rx="5" class="blk"/><text x="720" y="818" text-anchor="middle" class="lab">Board sends "fire"</text><text x="720" y="840" text-anchor="middle" class="lab">over Bluetooth</text>
+    <rect x="850" y="792" width="200" height="62" rx="5" fill="#3A2F17" stroke="#D4A34F" stroke-width="2"/><text x="950" y="818" text-anchor="middle" class="lab">App fires at once,</text><text x="950" y="840" text-anchor="middle" class="lab">then tells the server</text>
+    <g fill="#E9E7DE"><path d="M 216 823 h 14 l -8 -6 v 12 l 8 -6 z"/><path d="M 416 823 h 14 l -8 -6 v 12 l 8 -6 z"/><path d="M 596 823 h 14 l -8 -6 v 12 l 8 -6 z"/><path d="M 826 823 h 14 l -8 -6 v 12 l 8 -6 z"/></g>
+  </g>
+  <text x="60" y="888" class="dim">Reload is the same path through sensor 2 and GPIO 5. Pin numbers are for the ESP32-S3 Super Mini; they can be changed in the firmware.</text>
+  <text x="60" y="910" class="dim">Add a 100 nF capacitor across each sensor's VCC and GND. Use sensors that run on 3.3 V and work with either pole (for example DRV5033AJ).</text>
+
+  <!-- ---- parts -->
+  <rect x="1100" y="760" width="440" height="196" rx="6" fill="#181B1A" stroke="#343836" stroke-width="1.5"/>
+  <text x="1122" y="792" class="over">PARTS</text>
+  <text x="1122" y="818" class="lab">1 × ESP32-S3 Super Mini board</text>
+  <text x="1122" y="841" class="lab">2 × magnet (Hall) switch, 3.3 V</text>
+  <text x="1122" y="864" class="lab">2 × small magnet</text>
+  <text x="1122" y="887" class="lab">2 × 10 kΩ, 2 × 100 nF</text>
+  <text x="1122" y="910" class="lab">1 × short USB-C cable</text>
+  <text x="1122" y="936" class="dim">Your own board instead: add 2 × 5.1 kΩ.</text>
+
+  <text x="60" y="966" class="dim">Concept only: not built or tested. Still to check on a real phone: that an iPhone keeps the power on for a board it does not recognise.</text>
+</svg>
+</body></html>

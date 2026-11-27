@@ -1,0 +1,387 @@
+{
+ "parts": {
+  "body_A_stock": {
+   "volume_cm3": 84.1,
+   "on_the_bed_mm": [
+    145.0,
+    86.0,
+    17.5
+   ]
+  },
+  "body_A_receiver": {
+   "volume_cm3": 231.8,
+   "on_the_bed_mm": [
+    177.0,
+    163.0,
+    20.5
+   ]
+  },
+  "body_A_handguard": {
+   "volume_cm3": 98.5,
+   "on_the_bed_mm": [
+    148.0,
+    58.0,
+    19.2
+   ]
+  },
+  "body_B_stock": {
+   "volume_cm3": 78.5,
+   "on_the_bed_mm": [
+    133.0,
+    86.0,
+    17.5
+   ]
+  },
+  "body_B_receiver": {
+   "volume_cm3": 255.8,
+   "on_the_bed_mm": [
+    205.0,
+    163.0,
+    20.5
+   ]
+  },
+  "body_B_handguard": {
+   "volume_cm3": 86.2,
+   "on_the_bed_mm": [
+    132.0,
+    54.0,
+    19.2
+   ]
+  },
+  "barrel_shroud": {
+   "volume_cm3": 111.0,
+   "on_the_bed_mm": [
+    36.0,
+    36.0,
+    167.0
+   ]
+  },
+  "muzzle": {
+   "volume_cm3": 24.9,
+   "on_the_bed_mm": [
+    42.0,
+    42.0,
+    34.0
+   ]
+  },
+  "trigger": {
+   "volume_cm3": 3.3,
+   "on_the_bed_mm": [
+    27.6,
+    50.8,
+    8.0
+   ]
+  },
+  "magazine": {
+   "volume_cm3": 88.7,
+   "on_the_bed_mm": [
+    52.4,
+    27.0,
+    108.0
+   ]
+  },
+  "clamp_base": {
+   "volume_cm3": 55.3,
+   "on_the_bed_mm": [
+    43.0,
+    90.0,
+    52.0
+   ]
+  },
+  "clamp_jaw": {
+   "volume_cm3": 25.8,
+   "on_the_bed_mm": [
+    80.5,
+    122.0,
+    28.8
+   ]
+  }
+ },
+ "checks": {
+  "trigger_at_rest_hits_body_mm3": 0.0,
+  "trigger_pulled_hits_body_mm3": 0.0,
+  "trigger_halfway_hits_body_mm3": 0.0,
+  "magazine_at_rest_hits_body_mm3": 0.0,
+  "magazine_up_hits_body_mm3": 0.0,
+  "magazine_at_rest_hits_its_pin_mm3": 0.0,
+  "magazine_up_hits_its_pin_mm3": 0.0,
+  "shroud_hits_body_mm3": 0.0,
+  "muzzle_hits_shroud_mm3": 0.0,
+  "clamp_base_hits_body_mm3": 0.0,
+  "jaw_hits_clamp_base_mm3": 0.0,
+  "jaw_hits_body_mm3": 0.0,
+  "jaw_at_58mm_hits_base_mm3": 0.0,
+  "jaw_at_58mm_hits_body_mm3": 0.0,
+  "jaw_at_58mm_leg_in_guide_mm": 42.7,
+  "jaw_at_95mm_hits_base_mm3": 0.0,
+  "jaw_at_95mm_hits_body_mm3": 0.0,
+  "jaw_at_95mm_leg_in_guide_mm": 39.0,
+  "phone_hits_clamp_mm3": 0.0,
+  "trigger_magnet_to_sensor_rest_mm": 11.4,
+  "trigger_magnet_to_sensor_pulled_mm": 4.6,
+  "magazine_magnet_to_sensor_rest_mm": 14.9,
+  "magazine_magnet_to_sensor_up_mm": 2.9,
+  "magazine_shoulder_stops_short_of_the_well_mm": 2.0,
+  "overall_length_mm": 620.0,
+  "screws_closing_the_body": 25,
+  "m3x20_screws": 9,
+  "m3x25_screws": 18,
+  "grip_girth_at_the_palm_mm": 128.0,
+  "grip_back_to_trigger_mm": 64.0,
+  "width_mm": {
+   "stock": 30.0,
+   "receiver_and_handguard": 36.0,
+   "magazine_block": 41.0,
+   "trigger_guard": 14.0,
+   "grip_at_the_palm": 32.6
+  }
+ },
+ "marks": {
+  "magnet1": [
+   245.80683209712936,
+   25.167858275649387
+  ],
+  "magnet1_tilt_deg": 4.0,
+  "magnet2": [
+   312.0,
+   16.9
+  ],
+  "sensor1": [
+   256.95,
+   22.8
+  ],
+  "sensor2": [
+   311.8,
+   31.95
+  ],
+  "pivot": [
+   244.0,
+   8.0
+  ],
+  "pin": [
+   298.0,
+   4.0
+  ],
+  "spring": [
+   227.0,
+   17.5
+  ],
+  "board": [
+   351.25,
+   31.0
+  ],
+  "usb": [
+   358,
+   31.0
+  ],
+  "cable_slot": [
+   412.0,
+   60.0
+  ],
+  "bay": [
+   338,
+   424,
+   20,
+   42,
+   7
+  ],
+  "post": [
+   404.0,
+   32.0
+  ],
+  "screws": [
+   [
+    19.5,
+    38,
+    11.5
+   ],
+   [
+    19.5,
+    -25,
+    11.5
+   ],
+   [
+    36,
+    40.3,
+    11.5
+   ],
+   [
+    128,
+    40.5,
+    11.5
+   ],
+   [
+    80,
+    -4.6,
+    11.5
+   ],
+   [
+    139,
+    38,
+    11.5
+   ],
+   [
+    139,
+    18,
+    11.5
+   ],
+   [
+    188,
+    45,
+    14.5
+   ],
+   [
+    190,
+    10,
+    14.5
+   ],
+   [
+    172,
+    27,
+    14.5
+   ],
+   [
+    192,
+    -22,
+    11.5
+   ],
+   [
+    177,
+    -90,
+    11.5
+   ],
+   [
+    214,
+    45,
+    14.5
+   ],
+   [
+    208,
+    16,
+    14.5
+   ],
+   [
+    272,
+    45,
+    14.5
+   ],
+   [
+    272,
+    8,
+    14.5
+   ],
+   [
+    330,
+    45.5,
+    14.5
+   ],
+   [
+    330,
+    16.5,
+    14.5
+   ],
+   [
+    346,
+    45.5,
+    14.5
+   ],
+   [
+    364,
+    15,
+    14.5
+   ],
+   [
+    426,
+    15,
+    14.5
+   ],
+   [
+    420,
+    45.5,
+    14.5
+   ],
+   [
+    404.0,
+    32.0,
+    14.5
+   ],
+   [
+    462,
+    46,
+    14.5
+   ],
+   [
+    462,
+    15.5,
+    14.5
+   ],
+   [
+    244.0,
+    8.0,
+    14.5
+   ],
+   [
+    298.0,
+    4.0,
+    12.5
+   ]
+  ],
+  "wire": [
+   256.0,
+   340,
+   36
+  ],
+  "screen": [
+   369.4,
+   108.0
+  ],
+  "length": 620.0,
+  "trigger_blade": [
+   241.0,
+   -14
+  ],
+  "clamp_x": 371.0,
+  "rib": [
+   451.0,
+   31.0
+  ],
+  "grip": [
+   [
+    193.77687287464823,
+    21.85681175246249,
+    15.131969688086304,
+    -20
+   ],
+   [
+    185.42737092682927,
+    21.78629151219512,
+    16.01328312195122,
+    -43
+   ],
+   [
+    183.66334775941462,
+    24.16334775941462,
+    16.3,
+    -55
+   ],
+   [
+    179.74006400000002,
+    22.49366400000001,
+    16.1789248,
+    -64
+   ],
+   [
+    174.8361111111111,
+    21.86388888888888,
+    15.618518518518517,
+    -85
+   ],
+   [
+    173.37155555555557,
+    23.188444444444443,
+    15.43765925925926,
+    -99
+   ]
+  ]
+ }
+}
