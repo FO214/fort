@@ -194,6 +194,19 @@ minutes each on four cores). The reconstruction is cached under
 
 ## Measured results
 
+Two builds are behind this section. The table is one of them. The other was
+made separately, from data generated afresh, by whoever merged this work:
+it agrees with the table to within a few points on every row (its house
+walls read 82.0 / 95.7 / 76.7 %, and its times 351 / 362 / 375 s), which is
+the size of the build-to-build variation to expect.
+
+Through the app (`../mobile/e2e/positioning.spec.ts`: the house's second
+walk shown to the app's camera, the app asking this service about once a
+second and carrying its position on steps in between), over 65 seconds: 62
+of 70 stills placed, a round trip of 0.2 s, position error 0.28 m median
+and 0.48 m at the 90th percentile, heading error 0.3 degrees median. Nearly
+all of that error is the app's walking between answers, not the answers.
+
 Measured on a 4-core CPU with 15 GB of memory and no GPU, on the synthetic
 scans only. Each column is one scan built from scratch with
 `python -m fortmap.run`; the numbers are what `python -m tools.evaluate`
