@@ -55,9 +55,10 @@ declare global {
   }
 }
 
-export async function phone(browser: Browser, name: string, opts: { deploy?: boolean; query?: string; server?: string } = {}): Promise<Phone> {
+export async function phone(browser: Browser, name: string, opts: { deploy?: boolean; query?: string; server?: string; before?: (ctx: BrowserContext) => Promise<void> } = {}): Promise<Phone> {
   const ctx = await browser.newContext();
   await ctx.addInitScript(installFakeGun);
+  if (opts.before) await opts.before(ctx);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console.error`, m.text()); });

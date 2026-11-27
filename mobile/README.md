@@ -4,10 +4,20 @@ Expo / React Native client. The phone sits on a Nerf gun in landscape; the
 camera shows the room, zombies are drawn over it, and the crosshair in the
 middle of the screen is the gun sight.
 
-## Run it on phones (Expo Go)
+## Run it on phones
 
-The app is on **Expo SDK 58** (React Native 0.88), which is what the current
-Expo Go from the App Store and Play Store opens.
+The app is on **Expo SDK 58** (React Native 0.88). There are two ways to put
+it on a phone, and they differ in one thing: **Bluetooth**.
+
+| | Expo Go | Development build |
+|---|---|---|
+| Get it | App Store / Play Store | `eas build --profile development` once, then install it (see *Building for a phone*) |
+| Start | `npx expo start --go` | `npx expo start` |
+| Missions, camera, scanning, accounts | yes | yes |
+| The blaster (Bluetooth) | **no**: the pairing control says Bluetooth is not available, and you fire with the on-screen button | yes |
+
+Expo Go cannot contain the Bluetooth library, so anything involving the
+blaster needs the development build.
 
 **You need Node.js 22.13 or newer** (24.3+ and 26+ also work). On an older
 Node the dev server stops at startup with `URL.parse is not a function`.
@@ -22,9 +32,9 @@ Check with `node --version`; get the LTS installer from nodejs.org.
 2. **App.** From this folder:
    ```sh
    npm install
-   npx expo start
+   npx expo start --go      # Expo Go; leave out --go for a development build
    ```
-   Scan the QR with Expo Go on each phone (same Wi-Fi).
+   Scan the QR on each phone (same Wi-Fi).
 3. On the menu, open **Settings → Advanced** and set the server address to
    `ws://<laptop-ip>:8000/ws`. It's remembered.
 4. One phone **creates** a mission; the others **join** with the
@@ -69,6 +79,24 @@ npm run export:web && npx serve -s dist -l 8081
 
 ## How the phone knows where things are
 
+There are two kinds of map, and they place the player differently.
+
+**On a scanned map** (one made from a walk through the building, see
+*Scanning a building*) nothing comes from GPS or the compass:
+
+- About once a second the phone takes a small still from the camera and
+  sends it to the positioning service (`src/loc/visual.ts`), which answers
+  with where on the map the picture was taken and which way it faced.
+- Between answers the position moves on each detected step and the heading
+  on the motion sensor, exactly as below. An answer is applied to where the
+  phone *was* when the picture was taken, then what it has walked and turned
+  since is added back, so a slow answer does not drag the player backwards.
+- A frame the service cannot place (a blank wall, the floor, a blur) gives
+  no answer and nothing is guessed. The HUD says "Finding you" until the
+  first answer, and marks the position as a guess if answers stop.
+
+**On a built-in map** (the arena, the Schmeichel building):
+
 - **Position** (`src/game/position.ts`). GPS is the source of truth. Between
   fixes, each detected step moves the estimate 0.7 m along the heading. Every
   fix pulls the estimate toward itself, weighted by its reported accuracy and
@@ -93,10 +121,42 @@ npm run export:web && npx serve -s dist -l 8081
 `src/game/tracking.ts` ties the sensors to those modules and reports the
 phone's pose to the server 8 times a second.
 
+## The blaster
+
+The blaster talks to its player's phone over Bluetooth Low Energy, and to
+nothing else (`src/gun/`, contract in `docs/protocols.md` section 1). In the
+lobby or from the HUD menu, **Pair blaster** looks for blasters nearby,
+connects to up to four, and the first one whose trigger is pulled within ten
+seconds becomes yours; the others are let go. The phone remembers it and
+reconnects by itself, including mid-mission. A trigger pull fires, the
+magazine button reloads, and the phone tells the blaster to flash and buzz
+on each shot.
+
+## Squadmates on screen
+
+Every player's name floats over them at their real distance
+(`src/ui/SquadLayer.tsx`), faint when a wall is in the way. Every shot
+anyone fires draws a tracer from that player's muzzle to what it hit, or to
+the wall that stopped it.
+
+## Accounts and scanning a building
+
+An account is only for saved maps; nobody needs one to play. **My maps** on
+the main menu signs in (a code by email or Sign in with Apple in production;
+by call sign on a development server) and lists your maps.
+
+**Scan a new map** (`src/scan/`, `src/screens/ScanScreen.tsx`): a short
+briefing, then you film the building sideways as you walk it. The film is
+cut into clips of up to 40 seconds, each with a log of your steps, and the
+upload carries on from where it stopped if the connection drops. The server
+hands the scan to the mapping pipeline (`../pipeline`); a few minutes later
+the map appears in **My maps** with its floor plan, where you can rename it
+or correct its size. The host of a mission then picks it in the lobby.
+
 ## Layout
 
 ```
-App.tsx               font loading, then the phase router: menu · join · lobby · playing · summary
+App.tsx               font loading, then the phase router: menu · join · maps · scan · lobby · playing · summary
 src/theme.ts          every design token: colour, type, spacing, radius, materials, motion, touch
 src/fonts.ts          Barlow Condensed, IBM Plex Sans, IBM Plex Mono
 src/brand/            the Formation insignia and the FORTIRL wordmark, as geometry and components
@@ -104,16 +164,21 @@ src/assets/brand/     the same marks as SVG files (generated: npm run brand)
 src/store.ts          zustand store; handles every server message
 src/net/              WebSocket with token resume; wire types
 src/sensors/          native (expo-location, expo-sensors) · web · sim (tests)
+src/gun/              the blaster over Bluetooth: packets, pairing, reconnecting (native, web, and a stub)
+src/loc/              camera positioning on a scanned map: stills, the question, the answer
+src/scan/             filming a building in clips with a motion log; the resumable upload
+src/account/          sign-in and the HTTP calls for scans and maps
 src/game/             position, orientation, steps, zombies, tracking; identity, permissions,
                       feedback (haptics + sound), format (how values are written on screen)
-src/screens/          MainMenu, JoinMission, Lobby, Deploy, Match, Results, Gallery
+src/screens/          MainMenu, JoinMission, Maps, Scan, Lobby, Deploy, Match, Results, Gallery
 src/overlays/         Knocked, RevivePrompt, Extraction, Dead, FullMap, HudMenu, Connection,
-                      Permission, Settings
+                      Permission, Settings, Account
 src/ui/               shared pieces. Portrait: Button, TextField, MissionCodeInput, Panel, Sheet,
                       StatusChip, RosterRow, ClassCard, PairGunControl. HUD: HudPanel, Crosshair,
                       HitMarker, ThreatMarker, SquadPanel, AmmoReadout, HudControls,
                       ObjectiveBanner, Minimap, MapView, HoldAction. Both: Icon, T, ProgressBar,
                       ProgressRing
+src/ui/SquadLayer     name tags over squadmates and a tracer for every shot
 src/ui/ZombieLayer    places sprites over the camera, works out the aim, marks unseen zombies
 src/ui/ZombieSprite   draws one frame of a zombie, plus its outline, hit flash and health
 src/ui/spriteBox      which frame, from which angle, and where it goes (pure maths, tested)
@@ -240,11 +305,26 @@ two defend.
 
 `e2e/ui.spec.ts` covers the screens around the mission: the menu's errors,
 the code field, the permission briefing (`?perm=ask` stands in for a phone
-that has not been asked), gun pairing against a simulated blaster on
-`/device` (window, timeout, paired, dropped, back), the deploy sequence, and
+that has not been asked), pairing with a simulated Bluetooth blaster that
+speaks the real packets (searching, the ten-second window, paired, dropped,
+back by itself), the deploy sequence, and
 the HUD at four device sizes and three HUD scales, where it checks that no
 critical piece overlaps another or leaves the screen. Tests skip the deploy
 sequence with `?deploy=skip` unless they are about it.
+
+`e2e/maps.spec.ts` covers accounts and maps: signing in, a scan being
+processed and then playable, renaming and resizing a map, the scan flow
+itself (a real recording from the test camera, cut into clips, uploaded
+through a dropped connection), and a mission on a scanned map where walls
+hide zombies and stop bullets.
+
+`e2e/positioning.spec.ts` is camera positioning with nothing simulated
+between the camera and the map. It needs the mapping pipeline set up and a
+test building built (`../pipeline/README.md`); without that it is skipped.
+Frames rendered from a walk through a generated building are shown to the
+app's camera while the matching steps and turns are fed to its sensors; the
+app sends its stills to the real positioning service, and the test measures
+how far the app's idea of where it is strays from the truth.
 
 The logic tests also check the design system itself: contrast for every
 semantic pairing, HUD plates over a white scene, type and touch minimums,
@@ -261,6 +341,18 @@ in those screenshots is a drawn corridor (`e2e/fakeCamera.ts`).
   (`offsetFromGravity`).
 - Camera field of view (`CAMERA_HFOV_DEG` in `src/game/zombies.ts`, 66°). If
   zombies drift sideways against the room as you turn, adjust it.
+- **The blaster over real Bluetooth.** Everything above the radio is tested
+  against a simulated blaster that speaks the same packets; the radio
+  itself, pairing on iOS and Android, and how quickly a dropped link comes
+  back have never been run on hardware.
+- **Camera positioning with a real camera.** Tested with rendered pictures
+  of a generated building. On a phone, check: that a still once a second
+  does not stutter the camera view or make a shutter sound
+  (`src/loc/camera.tsx`); that stills come out the right way up in
+  landscape; and how often real rooms are recognised.
+- **Scanning with a real camera**: that clips record and end cleanly every
+  40 seconds, and the upload of real-sized files.
+- **Sign in with Apple**, and the email code, against a real Supabase project.
 - Step detection thresholds (`src/game/steps.ts`) with the phone on the gun.
 - How noisy GPS is in the building.
 - Blur on the HUD's glass panels (iOS and web blur; Android uses the opaque
@@ -277,10 +369,29 @@ in those screenshots is a drawn corridor (`e2e/fakeCamera.ts`).
 - That "We're here" takes a touch on a real phone, beside or under the
   objective (the layout is tested in a browser, where touches are forgiving).
 
-## Building for a phone without Expo Go
+## Building for a phone
+
+Bluetooth needs a build of the app itself (Expo Go cannot hold the library).
+With an Expo account and the EAS CLI (`npm i -g eas-cli`, `eas login`):
+
+```sh
+eas build --profile development --platform ios       # or android; a build you can load code into
+eas build --profile preview --platform ios           # a standalone build pointed at your server
+eas build --profile production --platform all        # for the stores
+```
+
+Set the server the standalone builds talk to in `eas.json`
+(`EXPO_PUBLIC_SERVER_URL`, for example `wss://your-server/ws`). iOS builds
+need an Apple Developer account; the first `eas build` walks through the
+signing. Sign in with Apple also needs the capability switched on for the
+app's identifier (EAS does this when it manages the signing).
+
+Or build on your own Mac / PC:
 
 ```sh
 npx expo prebuild
 npx expo run:ios      # or run:android
 ```
-Camera, location and motion permissions are declared in `app.json`.
+
+Camera, location, motion and Bluetooth permissions are declared in
+`app.json`. There is no microphone permission: scans are filmed without sound.
