@@ -436,14 +436,18 @@ class Room:
         if not p.has_fix:
             return False
         h = self.map.helicopter
-        slack = min(p.acc * 0.5, self.tuning.arrive_slack_cap_m)
+        # GPS can be ten metres out, so outdoors the radius is generous. A scanned map is a building, often smaller
+        # than that allowance: there the camera places a phone to decimetres, and the radius hardly grows.
+        cap = self.tuning.scan_arrive_slack_cap_m if self.map.kind == "scan" else self.tuning.arrive_slack_cap_m
+        slack = min(p.acc * 0.5, cap)
         return dist_xy(p.x, p.y, h.x, h.y) <= h.radius_m + slack
 
     # ---- knocked and revive ------------------------------------------------
     def _in_revive_range(self, p: Player, tgt: Player) -> bool:
         # Two phones' GPS errors add up, so standing next to a teammate can
         # look like metres apart. Be generous by what both phones admit to.
-        slack = min(p.acc + tgt.acc, self.tuning.revive_slack_cap_m)
+        cap = self.tuning.scan_revive_slack_cap_m if self.map.kind == "scan" else self.tuning.revive_slack_cap_m
+        slack = min(p.acc + tgt.acc, cap)
         return dist_xy(p.x, p.y, tgt.x, tgt.y) <= self.tuning.revive_range_m + slack
 
     def _stop_reviving(self, p: Player) -> None:

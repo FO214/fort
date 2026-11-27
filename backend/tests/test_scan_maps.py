@@ -238,3 +238,83 @@ def test_a_server_with_no_positioning_service_says_so_before_anyone_starts(tmp_p
             ada.send_json({"t": "start"})
             assert "loc" not in until(ada, "started")
     mapdata._cache.pop("m_adas", None)
+
+
+# ------------------------------------------------- allowances sized for GPS do not apply indoors
+
+def scan_room():
+    """A two-player mission on the two-room scanned map (20 m by 10 m, helicopter at (17, 5), radius 2.5 m)."""
+    from app.mission import Tuning
+    from app.models import Settings
+    from app.room import Room
+
+    register_map(scan_map(id="m_slack"))
+    r = Room("SCAN", Settings(map="m_slack"), now=1000.0, tuning=Tuning(grace_s=9999, hold_grace_s=9999), rng=random.Random(5))
+    a, b = r.add_player("Ada"), r.add_player("Bo")
+    r.start(a.id, 1000.0)
+    return r, a, b
+
+
+def test_on_a_scanned_map_a_vague_position_is_not_an_arrival_at_the_helicopter():
+    """Outdoors the helicopter's radius grows by up to 10 m to forgive GPS. A
+    scanned building can be smaller than that: a phone the camera has not
+    pinned down yet would 'arrive' from the far end of the house."""
+    r, a, b = scan_room()
+    try:
+        assert r.mission.phase == "journey"
+        # Ada, 8 m from the helicopter, with a position that claims to be good to only 30 m.
+        r.update_pos(a.id, 9.0, 5.0, 30.0, 90.0, 0.0)
+        r.update_pos(b.id, 3.0, 5.0, 30.0, 90.0, 0.0)
+        r.tick(1000.1)
+        assert r.mission.phase == "journey"                       # with the GPS allowance (2.5 + 10 m) this was an arrival
+        # A real arrival still is one: inside the radius plus at most a metre.
+        r.update_pos(a.id, 13.5, 5.0, 0.3, 90.0, 0.0)             # 3.5 m out, well placed: outside 2.5 m plus half a metre
+        r.tick(1000.2)
+        assert r.mission.phase == "journey"
+        r.update_pos(a.id, 14.6, 5.0, 0.3, 90.0, 0.0)             # 2.4 m out
+        r.tick(1000.3)
+        assert r.mission.phase == "holdout"
+    finally:
+        mapdata._cache.pop("m_slack", None)
+
+
+def test_the_same_vague_position_does_arrive_on_a_gps_map():
+    from app.mission import Tuning
+    from app.models import Settings
+    from app.room import Room
+
+    r = Room("GPS", Settings(), now=1000.0, tuning=Tuning(grace_s=9999, hold_grace_s=9999), rng=random.Random(5))
+    a = r.add_player("Ada")
+    r.start(a.id, 1000.0, 43.47, -80.54)
+    h = r.map.helicopter
+    r.update_pos(a.id, h.x, h.y - (h.radius_m + 8.0), 30.0, 0.0, 0.0)   # 8 m outside the radius, GPS good to 30 m
+    r.tick(1000.1)
+    assert r.mission.phase == "holdout"
+
+
+def test_on_a_scanned_map_reviving_means_standing_by_them():
+    """Outdoors two phones' GPS errors (up to 25 m) are added to the 4 m revive
+    range. Indoors that would reach through walls into the next room."""
+    from app.room import GameError
+    from app.world import WALKER
+
+    r, a, b = scan_room()
+    try:
+        r.update_pos(a.id, 3.0, 5.0, 20.0, 90.0, 0.0)
+        r.update_pos(b.id, 12.0, 5.0, 20.0, 270.0, 0.0)          # 9 m away, both phones vague
+        z = r.world.spawn(WALKER, a.x, a.y + 1.0)
+        t = 1000.0
+        for _ in range(4000):
+            if a.state != "alive":
+                break
+            t += 0.05
+            r.tick(t)
+        assert a.state == "knocked"
+        r.world.damage(z.id, 99)
+        with pytest.raises(GameError, match="far"):               # 4 m + at most 2 m; with the GPS allowance this reached
+            r.revive(b.id, a.id, True, t)
+        r.update_pos(b.id, 8.5, 5.0, 20.0, 270.0, 0.0)           # 5.5 m: within 4 + 2
+        r.revive(b.id, a.id, True, t)
+        assert a.revive_by == b.id
+    finally:
+        mapdata._cache.pop("m_slack", None)

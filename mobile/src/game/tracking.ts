@@ -175,6 +175,9 @@ export function useTracking(sending: boolean, enabled = true): void {
       const p = tracking.pose();
       // Miles from the building (wrong map picked, or playing from home): nothing useful to report.
       if (Math.abs(p.x) > OFF_MAP_M || Math.abs(p.y) > OFF_MAP_M) return;
+      // On a scanned map, until the camera has found the player there is no position to report: the server keeps
+      // them at the map's start, and does not take a guess for an arrival anywhere.
+      if (tracking.visual && !p.hasFix) return;
       net.pos(p.x, p.y, p.acc, p.heading ?? 0, p.pitch);
     }, SEND_EVERY_MS);
     return () => clearInterval(id);

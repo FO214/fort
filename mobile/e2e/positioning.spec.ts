@@ -100,6 +100,10 @@ test('a player is found from the camera alone, and followed through the building
   const first = await ada.page.evaluate(() => window.__loonieTracking!.pose());
   expect(dist(first, start)).toBeLessThan(0.3);
   expect(turn(first.heading!, start.heading)).toBeLessThan(6);
+  // She is four metres from the helicopter, in a house smaller than the allowance a GPS map gives for arriving.
+  // Neither the wait to be found nor being found there counts as reaching it.
+  expect(await ada.page.evaluate(() => window.__loonieStore!.getState().mission.phase)).toBe('journey');
+  await expect(ada.page.getByTestId('objective')).not.toContainText(/hold the zone/i);
   await shot(ada.page, '08-positioning-found');
 
   // The walk: 65 seconds through the hall and rooms at walking pace.
@@ -166,6 +170,8 @@ test('a still of somewhere else places nobody, and a pass for one map opens no o
   expect(state.loc.lastReason).toBe('few_matches');
   expect(state.pose.hasFix).toBe(false);
   await expect(ada.page.getByTestId('hint')).toContainText('Finding you');
+  // Not found yet is not "arrived": the mission is still the walk to the helicopter.
+  expect(await ada.page.evaluate(() => window.__loonieStore!.getState().mission.phase)).toBe('journey');
   await shot(ada.page, '08-positioning-finding-you');
 
   // The pass the game server gave her names this map. Asked about another map with it, the service says no.

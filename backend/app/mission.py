@@ -35,6 +35,7 @@ class Tuning:
     zombie_hp: float = 1.0
     # the helicopter
     arrive_slack_cap_m: float = 10.0 # arrival radius grows by half the GPS accuracy, up to this
+    scan_arrive_slack_cap_m: float = 1.0   # ...on a scanned map, where the camera places a phone to decimetres, up to this
     holdout_waves: int = 2           # waves to survive at the helicopter
     hold_grace_s: float = 4.0        # quiet time between arriving and the first of them
     final_factor: float = 1.3        # the final wave opens this much bigger than the next wave would be
@@ -45,6 +46,7 @@ class Tuning:
     revive_s: float = 3.0            # how long a teammate must hold Revive
     revive_range_m: float = 4.0      # ...from this close (plus GPS slack)
     revive_slack_cap_m: float = 25.0 # the two phones' GPS accuracies are added to the range, up to this
+    scan_revive_slack_cap_m: float = 2.0   # ...and on a scanned map, up to this
     revive_clear_m: float = 4.0      # no zombie may be this close to the knocked player
     # endless mode
     endless_hp_growth: float = 0.06  # each endless wave's zombies have this much more health than the last
