@@ -208,7 +208,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
         await hub.send(ws, {"t": "welcome", "player_id": player.id, "token": player.token,
                             "code": room.code, "host_id": room.host_id,
                             "classes": classes_payload(), "map": room.map.public(),
-                            "maps": map_choices() + mine})
+                            "maps": map_choices() + mine,
+                            # Whether this server can place players on a scanned map at all (it needs the positioning service).
+                            "positioning": bool(ctx.cfg.loc_url)})
         await hub.broadcast(room.code, room.lobby_state())
         now = time.time()
         if room.phase == "playing":

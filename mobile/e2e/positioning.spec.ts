@@ -75,6 +75,7 @@ async function onTheMap(p: Phone): Promise<void> {
   await createSquad(p);
   await p.page.getByRole('radio', { name: 'House (your scan)' }).click();
   await expect(p.page.getByTestId('gps')).toContainText('Camera positioning');
+  await expect(p.page.getByTestId('gps')).not.toContainText('not set up');
   await loadWalk(p.page, pictures);
   await showFrame(p.page, 0);
   await startMission([p]);

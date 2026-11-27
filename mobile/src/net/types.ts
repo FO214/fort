@@ -81,7 +81,9 @@ export interface EndedMsg {
 }
 
 export type ServerMsg =
-  | { t: 'welcome'; player_id: string; token: string; code: string; host_id: string; classes: Record<string, GunClass>; map: MapInfo; maps: MapChoice[] }
+  | { t: 'welcome'; player_id: string; token: string; code: string; host_id: string; classes: Record<string, GunClass>; map: MapInfo; maps: MapChoice[];
+      /** Whether this server has a positioning service, which a scanned map needs. Absent from an older server. */
+      positioning?: boolean }
   | { t: 'lobby'; code: string; host_id: string; phase: RoomPhase; settings: Settings; players: LobbyPlayer[]; map: MapInfo }
   | { t: 'started'; now: number; map: MapInfo; mission: MissionState;
       /** Server time the run began, and which mode it is. Absent from an older server. */

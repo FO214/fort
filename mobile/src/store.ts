@@ -101,6 +101,8 @@ interface State {
   loc: LocGrant | null;
   /** On a scanned map: seconds on the tracker's clock of the newest camera fix this mission, 0 before the first. */
   visualFixAt: number;
+  /** Whether the server has a positioning service: without one nobody can be placed on a scanned map. */
+  canPosition: boolean;
   setVisualFixAt: (t: number) => void;
   hasCompass: boolean;
   sensorError: string | null;
@@ -207,6 +209,7 @@ export const useStore = create<State>((set, get) => ({
   gpsAcc: null,
   loc: null,
   visualFixAt: 0,
+  canPosition: true,
   setVisualFixAt: (visualFixAt) => set({ visualFixAt }),
   hasCompass: false,
   sensorError: null,
@@ -246,7 +249,7 @@ export const useStore = create<State>((set, get) => ({
     switch (m.t) {
       case 'welcome': {
         const session = { code: m.code, playerId: m.player_id, token: m.token };
-        set({ session, hostId: m.host_id, classes: m.classes, map: m.map, maps: m.maps ?? [], error: null, connection: 'open' });
+        set({ session, hostId: m.host_id, classes: m.classes, map: m.map, maps: m.maps ?? [], canPosition: m.positioning ?? true, error: null, connection: 'open' });
         persist(get, session);
         return;
       }

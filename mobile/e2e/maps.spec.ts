@@ -122,21 +122,23 @@ test('a mission on a scanned map: the host picks their own map, the camera place
   const mine = ada.page.getByRole('radio', { name: 'Home (your scan)' });
   await expect(mine).toBeVisible();
   await mine.click();
-  await expect(ada.page.getByTestId('gps')).toContainText('Camera positioning');
-  await expect(bo.page.getByTestId('gps')).toContainText('Camera positioning');
+  // (This shared test server has no positioning service, and the lobby says so; the simulator stands in for the camera below.
+  // positioning.spec.ts runs the same thing with the real service.)
+  await expect(ada.page.getByTestId('gps')).toContainText('Camera positioning is not set up on this server');
+  await expect(bo.page.getByTestId('gps')).toContainText('Camera positioning is not set up on this server');
   await expect(bo.page.getByTestId('map-name')).toHaveText('Home');
   await shot(ada.page, '06-lobby-scanned-map');
 
   await startMission([ada, bo]);
   for (const p of [ada, bo]) await intoMission(p);
   // Nobody has been placed yet: the HUD says what to do about it.
-  await expect(ada.page.getByTestId('hint')).toContainText('Finding you');
+  await expect(ada.page.getByTestId('hint')).toContainText('camera positioning is not set up');
   expect((await world(ada.page)).me.hasFix).toBe(false);
 
   // The "camera" (the simulator standing in for it) finds them: Ada in the west room facing the doorway, Bo beyond it.
   await place(ada.page, 3, 5, 90);
   await place(bo.page, 15, 5, 270);
-  await expect(ada.page.getByText('Finding you')).toHaveCount(0);
+  await expect(ada.page.getByText('camera positioning is not set up')).toHaveCount(0);
   const me = (await world(ada.page)).me;
   expect([Math.round(me.x), Math.round(me.y), Math.round(me.heading!)]).toEqual([3, 5, 90]);
   expect(me.hasFix).toBe(true);

@@ -145,6 +145,7 @@ def test_the_host_plays_on_their_own_saved_map_and_the_squad_is_placed_by_camera
     with server.websocket_connect("/ws") as ada:
         ada.send_json({"t": "create", "name": "Ada", "auth": ada_token})
         welcome = until(ada, "welcome")
+        assert welcome["positioning"] is True                          # this server has a positioning service
         # The built-in maps, then her own. Not Bo's.
         offered = {c["id"]: c for c in welcome["maps"]}
         assert offered["m_adas"] == {"id": "m_adas", "name": "Home", "kind": "scan"} and "arena" in offered and "m_bos" not in offered
@@ -217,3 +218,23 @@ def test_a_stale_sign_in_is_refused_at_the_door_so_the_app_can_sign_in_again(ser
         ws.send_json({"t": "create", "name": "Ada", "auth": "an.old.token"})
         m = ws.receive_json()
         assert m["t"] == "error" and m["detail"] == "auth"
+
+
+def test_a_server_with_no_positioning_service_says_so_before_anyone_starts(tmp_path, monkeypatch):
+    """Scanned maps still load, but nobody could be placed on one: the phones are told up front."""
+    cfg = replace(Config.from_env(), auth_mode="dev", storage="local", storage_root=str(tmp_path), database_url=None, loc_url=None, loc_token_secret=None)
+    ctx = Context.from_config(cfg)
+    monkeypatch.setattr(main, "ctx", ctx)
+    with TestClient(main.app) as client:
+        client.ctx = ctx
+        token, uid = account(client, "Ada")
+        save_map(client, uid, "m_adas")
+        with client.websocket_connect("/ws") as ada:
+            ada.send_json({"t": "create", "name": "Ada", "auth": token})
+            assert until(ada, "welcome")["positioning"] is False
+            ada.send_json({"t": "set_map", "map": "m_adas"})
+            until(ada, "lobby")
+            until(ada, "lobby")
+            ada.send_json({"t": "start"})
+            assert "loc" not in until(ada, "started")
+    mapdata._cache.pop("m_adas", None)

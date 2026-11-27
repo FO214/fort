@@ -267,7 +267,8 @@ export function MatchScreen() {
   const scanned = s.map?.kind === 'scan';
   if (scanned) {
     // The camera places the player. Until it has, or when it has not for a while, say what to do about it.
-    if (pose.heading == null || !pose.hasFix) hints.push({ id: 'visual', icon: 'camera', label: 'Finding you. Look around slowly.', tone: 'warn', busy: true });
+    if ((pose.heading == null || !pose.hasFix) && !s.loc) hints.push({ id: 'visual', icon: 'camera', label: 'This server cannot place you on a scanned map: camera positioning is not set up.', tone: 'danger' });
+    else if (pose.heading == null || !pose.hasFix) hints.push({ id: 'visual', icon: 'camera', label: 'Finding you. Look around slowly.', tone: 'warn', busy: true });
     else if (s.loc && clock() - s.visualFixAt > VISUAL_STALE_S) hints.push({ id: 'visual', icon: 'camera', label: 'Position is a guess. Look at a wall or a doorway.', tone: 'warn' });
   } else if (!s.sensorError) {
     if (pose.heading == null) hints.push({ id: 'compass', icon: 'motion', label: 'Waiting for compass', tone: 'warn', busy: true });

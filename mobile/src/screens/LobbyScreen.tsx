@@ -78,7 +78,8 @@ export function LobbyScreen() {
     : `Waiting for ${waiting.length} players to ready up.`;
 
   // A scanned map needs no GPS at all: the camera places the squad once the mission starts.
-  const gps = s.map?.kind === 'scan' ? { label: 'Camera positioning', tone: 'ok' as const, icon: 'camera' as const, busy: false }
+  const gps = s.map?.kind === 'scan' ? (s.canPosition ? { label: 'Camera positioning', tone: 'ok' as const, icon: 'camera' as const, busy: false }
+      : { label: 'Camera positioning is not set up on this server', tone: 'danger' as const, icon: 'camera' as const, busy: false })
     : s.sensorError ? { label: s.sensorError, tone: 'danger' as const, icon: 'location' as const, busy: false }
     : s.gpsAcc == null ? { label: 'Finding GPS', tone: 'warn' as const, icon: 'location' as const, busy: true }
     : s.gpsAcc <= GOOD_GPS_M ? { label: `GPS ±${Math.round(s.gpsAcc)} m`, tone: 'ok' as const, icon: 'location' as const, busy: false }
