@@ -17,6 +17,7 @@ modal==1.6.4
 # Tests and the comparison pictures
 pytest==9.2.0
 httpx==0.28.1
+pyjwt==2.15.1          # to make a positioning pass the way the game server does
 matplotlib==3.11.2
 
 # The GPU splat stage additionally needs torch and gsplat (installed only in

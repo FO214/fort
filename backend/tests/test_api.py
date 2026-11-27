@@ -7,10 +7,11 @@ from dataclasses import replace
 from urllib.parse import urlparse
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import main
-from app.api import Context
+from app.api import Context, build_router
 from app.config import Config
 from app.pipeline import SIGNATURE_HEADER, sign
 
@@ -114,6 +115,40 @@ def test_a_scan_is_uploaded_in_clips_then_handed_to_the_pipeline(api):
     assert api.post(f"/scans/{scan['id']}/done", headers=who).json()["scan"]["status"] == "queued"
     assert len(api.ctx.pipeline.started) == 1
     assert api.get("/maps/mine", headers=who).json()["scans"][0]["status"] == "queued"
+
+
+def test_a_local_pipeline_is_started_with_the_scan_and_told_where_everything_is(tmp_path):
+    """PIPELINE=local: the server runs a command on this machine. The command
+    gets the scan as its last argument and, in its environment, the storage
+    folder, the secret to sign reports with, and where to send them."""
+    import sys
+    import time as clock
+
+    seen = tmp_path / "seen.json"
+    script = tmp_path / "pretend_worker.py"
+    script.write_text(
+        "import json, os, sys\n"
+        f"json.dump({{'ref': json.loads(sys.argv[-1]), 'env': {{k: os.environ.get(k) for k in "
+        f"('STORAGE_ROOT', 'PIPELINE_HOOK_SECRET', 'PIPELINE_SERVER_URL')}}}}, open({str(seen)!r}, 'w'))\n")
+    cfg = replace(Config.from_env(), auth_mode="dev", storage="local", storage_root=str(tmp_path / "files"), database_url=None,
+                  pipeline="local", local_pipeline_cmd=f"{sys.executable} {script}", pipeline_hook_secret="a-shared-secret",
+                  pipeline_server_url="http://127.0.0.1:8123")
+    ctx = Context.from_config(cfg)
+    app = FastAPI()
+    app.include_router(build_router(lambda: ctx))
+    with TestClient(app) as client:
+        who, uid = sign_in(client)
+        made = new_scan(client, who, clips=1)
+        upload_all(client, made["uploads"])
+        assert client.post(f"/scans/{made['scan']['id']}/done", headers=who).json()["scan"]["status"] == "queued"
+        for _ in range(100):
+            if seen.exists() and seen.stat().st_size:
+                break
+            clock.sleep(0.05)
+        got = json.loads(seen.read_text())
+    assert got["ref"] == {"user_id": uid, "scan_id": made["scan"]["id"], "map_id": made["scan"]["map_id"], "bucket": "local"}
+    assert got["env"] == {"STORAGE_ROOT": str(tmp_path / "files"), "PIPELINE_HOOK_SECRET": "a-shared-secret",
+                          "PIPELINE_SERVER_URL": "http://127.0.0.1:8123"}
 
 
 def test_a_scan_is_kept_when_the_pipeline_cannot_be_started(api):

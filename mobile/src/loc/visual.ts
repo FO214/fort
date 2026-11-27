@@ -14,6 +14,7 @@ import { useEffect } from 'react';
 import { clock, tracking } from '../game/tracking';
 import { useStore } from '../store';
 import { grabFrame } from './camera';
+import { FovMemory } from './fov';
 import { priorFor, toMap } from './scale';
 
 /** Between fixes once placed. */
@@ -23,12 +24,15 @@ const SEEK_MS = 450;
 const TIMEOUT_MS = 5000;
 
 /** What the loop has been doing, for tests and on-device debugging. */
-export const locDebug = { sent: 0, placed: 0, refused: 0, errors: 0, lastReason: '' as string, lastTookMs: 0, lastSigma: 0, lastInliers: 0 };
+export const locDebug = { sent: 0, placed: 0, refused: 0, errors: 0, lastReason: '' as string, lastTookMs: 0, lastSigma: 0, lastInliers: 0, fov: 0 };
+/** This camera's field of view, as far as the service has worked it out (see fov.ts). */
+const fov = new FovMemory();
 if (typeof window !== 'undefined') (window as unknown as { __loonieLoc?: unknown }).__loonieLoc = locDebug;
 
 interface Answer {
   ok: boolean; reason?: string;
   x?: number; y?: number; z?: number; heading_deg?: number; pitch_deg?: number; inliers?: number; sigma_m?: number; took_ms?: number;
+  fov_h_deg?: number;
 }
 
 /** Things only the phone knows about its camera, if it knows them. A test sets these for its simulated camera. */
@@ -62,12 +66,16 @@ export async function localiseOnce(): Promise<boolean> {
   const pose = tracking.pose();
   // The service answers in the scan's own metres; the map may have been resized since.
   const k = st.loc.scale && st.loc.scale > 0 ? st.loc.scale : 1;
+  // The camera's field of view: what the phone says if it knows, else what has been learnt from earlier answers.
+  const known = hints();
+  const guess = known.fov_h_deg == null ? fov.next() : undefined;
   locDebug.sent++;
   const answer = await post(st.loc.url, st.loc.token, '/localize', {
     map_id: st.map.id,
     image_b64: frame.b64,
     t_capture_ms: Date.now(),
-    ...hints(),
+    ...(guess != null ? { fov_h_deg: guess } : {}),
+    ...known,
     // Where we already think we are narrows the search; before the first fix there is nothing to offer.
     ...(pose.hasFix ? { prior: priorFor(pose.x, pose.y, pose.acc, k) } : {}),
   });
@@ -77,6 +85,9 @@ export async function localiseOnce(): Promise<boolean> {
   // The map may have changed under us while the answer was on its way (the mission ended, the host went back to the lobby).
   if (useStore.getState().map?.id !== st.map.id) return false;
   locDebug.placed++; locDebug.lastReason = ''; locDebug.lastSigma = answer.sigma_m ?? 0; locDebug.lastInliers = answer.inliers ?? 0;
+  // A figure the service worked out by itself is one more vote; one we told it is not news.
+  if (known.fov_h_deg == null && guess == null) fov.add(answer.fov_h_deg, answer.inliers ?? 0);
+  locDebug.fov = fov.learnt ?? 0;
   const fix = toMap(answer.x, answer.y, answer.sigma_m ?? 0.3, k);
   tracking.onVisual({ k: 'visual', x: fix.x, y: fix.y, sigma: fix.sigma, heading: answer.heading_deg, at: takenAt });
   return true;

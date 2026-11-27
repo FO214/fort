@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import time
 from dataclasses import dataclass
@@ -48,8 +49,11 @@ class Context:
             storage = SupabaseStorage(cfg.supabase_url, cfg.supabase_service_key, cfg.supabase_bucket)
         else:
             storage = LocalStorage(cfg.storage_root, cfg.public_url, cfg.pipeline_hook_secret)
+        # A pipeline run on this machine works on the same storage folder and reports back over HTTP.
+        local_env = {"STORAGE_ROOT": os.path.abspath(cfg.storage_root), "PIPELINE_HOOK_SECRET": cfg.pipeline_hook_secret,
+                     "PIPELINE_SERVER_URL": cfg.pipeline_server_url}
         return cls(cfg=cfg, auth=Auth(cfg), store=st.MemoryStore(), storage=storage,
-                   pipeline=make_pipeline(cfg.pipeline, cfg.local_pipeline_cmd))
+                   pipeline=make_pipeline(cfg.pipeline, cfg.local_pipeline_cmd, local_env))
 
     # ---- shared with the game socket ---------------------------------------
     async def playable_maps(self, user_id: str) -> list[dict[str, str]]:

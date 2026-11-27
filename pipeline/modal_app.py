@@ -4,7 +4,7 @@ installed, and everything it calls lives in `fortmap/` and is tested there.
 
     modal setup
     modal secret create fortirl SUPABASE_URL=... SUPABASE_SERVICE_KEY=... \\
-        SUPABASE_BUCKET=... PIPELINE_HOOK_SECRET=... SERVER_URL=...
+        SUPABASE_BUCKET=... PIPELINE_HOOK_SECRET=... SERVER_URL=... LOC_TOKEN_SECRET=...
     modal deploy pipeline/modal_app.py
 
 What it deploys:
@@ -98,4 +98,5 @@ def localize():
     from fortmap.job import make_map_fetcher
     from fortmap.serve import create_app
 
-    return create_app(Path("/tmp/maps"), fetch=make_map_fetcher(_storage()), token=os.environ.get("LOCALIZE_TOKEN") or None)
+    # LOC_TOKEN_SECRET is the secret the game server signs each mission's pass with (its own LOC_TOKEN_SECRET).
+    return create_app(Path("/tmp/maps"), fetch=make_map_fetcher(_storage()), token_secret=os.environ.get("LOC_TOKEN_SECRET") or None)

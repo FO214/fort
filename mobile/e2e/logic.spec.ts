@@ -9,6 +9,7 @@ import { GunDecoder, cmdDebounce, cmdIdentify, cmdPulse, encodePacket, fromBase6
 import { OrientationTracker, pitchFromAttitude } from '../src/game/orientation';
 import { PositionTracker, STEP_M } from '../src/game/position';
 import { priorFor, toMap } from '../src/loc/scale';
+import { FOV_KEPT, FOV_MIN_INLIERS, FOV_NEEDED, FOV_RECHECK_EVERY, FovMemory } from '../src/loc/fov';
 import { StepDetector } from '../src/game/steps';
 import { PENDING_SHOT_S, expire, settle, shownAmmo, willFire } from '../src/game/ammo';
 import { EARSHOT_M, FULL_AT_M, HordeEar, RATE_MAX, RATE_MIN, hordeVoice, nearestDistance } from '../src/game/horde';
@@ -434,6 +435,42 @@ test.describe('a map that was resized after it was built', () => {
     expect(toMap(3, 4, 0.3, 1)).toEqual({ x: 3, y: 4, sigma: 0.3 });
     expect(priorFor(3.004, 4.006, 0.5, 1)).toEqual({ x: 3, y: 4.01, radius_m: 5 });      // never searched tighter than 5 m
     expect(priorFor(0, 0, 100, 1).radius_m).toBe(30);                                    // nor wider than 30 m
+  });
+});
+
+test.describe("learning the camera's field of view from the positioning service's answers", () => {
+  test('nothing is offered until there are enough confident answers, then their middle value', () => {
+    const m = new FovMemory();
+    expect(m.next()).toBeUndefined();
+    [61.0, 58.5, 60.2, 75.0].forEach((f) => m.add(f, 120));              // one wild figure among them
+    expect(m.learnt).toBeUndefined();                                     // four is not enough
+    m.add(59.8, 120);
+    expect(FOV_NEEDED).toBe(5);
+    expect(m.learnt).toBe(60.2);                                          // the middle one: the wild figure does not drag it
+  });
+
+  test('a weak answer, or a figure that makes no sense, gets no vote', () => {
+    const m = new FovMemory();
+    for (let i = 0; i < 10; i++) m.add(60, FOV_MIN_INLIERS - 1);
+    m.add(undefined, 200); m.add(0, 200); m.add(170, 200); m.add(NaN, 200);
+    expect(m.learnt).toBeUndefined();
+  });
+
+  test('once learnt it is sent with most questions, and left off now and then to be checked again', () => {
+    const m = new FovMemory();
+    for (let i = 0; i < FOV_NEEDED; i++) m.add(60, 100);
+    const sent = Array.from({ length: FOV_RECHECK_EVERY * 3 }, () => m.next());
+    expect(sent.filter((v) => v === undefined)).toHaveLength(3);
+    expect(sent.filter((v) => v === 60)).toHaveLength(FOV_RECHECK_EVERY * 3 - 3);
+  });
+
+  test('old figures drop out, so a change of camera is followed', () => {
+    const m = new FovMemory();
+    for (let i = 0; i < FOV_KEPT; i++) m.add(60, 100);
+    for (let i = 0; i < FOV_KEPT; i++) m.add(72, 100);
+    expect(m.learnt).toBe(72);
+    m.reset();
+    expect(m.learnt).toBeUndefined();
   });
 });
 

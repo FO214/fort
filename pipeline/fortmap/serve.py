@@ -1,6 +1,7 @@
 """The localisation service: one camera frame in, one pose out.
 
     python -m fortmap.serve --maps DIR --port 8100
+    python -m fortmap.serve --maps DIR --storage-root ../backend/var/storage --port 8100
 
 This is docs/protocols.md section 4:
 
@@ -9,19 +10,27 @@ This is docs/protocols.md section 4:
     POST /warm       { map_id }
 
 Maps are read from `DIR/{map_id}/map.json` and `DIR/{map_id}/loc.npz` and
-kept in memory once loaded. `create_app` can also be given a `fetch`
-function that brings a missing map's files into place (the Modal deployment
-uses that to pull them from storage on first use).
+kept in memory once loaded. A map that is not there yet is fetched: with
+`--storage-root`, from the game server's local storage folder (where a
+locally run pipeline puts what it builds); on Modal, from Supabase.
 
 CORS is open so a phone or a browser on the local network can call it.
-Locally no token is needed; pass `token` (or set FORT_LOC_TOKEN) to require
-`Authorization: Bearer <token>`, as the production deployment does.
+
+Who may ask. The game server gives each phone in a mission a short-lived
+pass for that mission's map: a JWT signed with a secret the two share
+(HS256, claims `map` and `exp`). Set LOC_TOKEN_SECRET (or `--token-secret`)
+and every question must carry `Authorization: Bearer <pass>` for the map it
+asks about. Without the secret, as on a development machine, anyone who can
+reach the service may ask.
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import binascii
+import hashlib
+import hmac
+import json
 import os
 import re
 import threading
@@ -117,28 +126,53 @@ def decode_image(image_b64: str) -> Optional[np.ndarray]:
     return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
 
 
-def create_app(maps_dir: Path, fetch: Optional[Fetch] = None, token: Optional[str] = None) -> FastAPI:
+def _b64url(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def pass_allows(token: str, secret: str, map_id: str, now: Optional[float] = None) -> bool:
+    """Whether `token` is the game server's unexpired pass for `map_id`.
+    A compact HS256 JWT, checked by hand so the service needs no JWT library."""
+    try:
+        head, body, sig = token.split(".")
+        if json.loads(_b64url(head)).get("alg") != "HS256":
+            return False
+        want = hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
+        if not hmac.compare_digest(want, _b64url(sig)):
+            return False
+        claims = json.loads(_b64url(body))
+        return claims.get("map") == map_id and float(claims.get("exp", 0)) > (time.time() if now is None else now)
+    except (ValueError, TypeError, AttributeError, binascii.Error):
+        return False
+
+
+def create_app(maps_dir: Path, fetch: Optional[Fetch] = None, token_secret: Optional[str] = None) -> FastAPI:
     app = FastAPI(title="FortIRL localisation", version=__version__)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
     store = MapStore(maps_dir, fetch)
     app.state.store = store
 
-    def authorised(authorization: Optional[str] = Header(default=None)) -> None:
-        if token and authorization != f"Bearer {token}":
-            raise HTTPException(status_code=401, detail="missing or wrong bearer token")
+    def bearer(authorization: Optional[str] = Header(default=None)) -> str:
+        return authorization[7:].strip() if authorization and authorization[:7].lower() == "bearer " else ""
+
+    def allowed(token: str, map_id: str) -> None:
+        if token_secret and not pass_allows(token, token_secret, map_id):
+            raise HTTPException(status_code=401, detail="missing, wrong or expired pass for this map")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "version": __version__, "maps_loaded": store.loaded()}
 
-    @app.post("/warm", dependencies=[Depends(authorised)])
-    def warm(req: WarmRequest) -> dict[str, Any]:
+    @app.post("/warm")
+    def warm(req: WarmRequest, token: str = Depends(bearer)) -> dict[str, Any]:
+        allowed(token, req.map_id)
         if store.get(req.map_id) is None:
             return {"ok": False, "reason": "no_map"}
         return {"ok": True}
 
-    @app.post("/localize", dependencies=[Depends(authorised)])
-    def localize(req: LocalizeRequest) -> dict[str, Any]:
+    @app.post("/localize")
+    def localize(req: LocalizeRequest, token: str = Depends(bearer)) -> dict[str, Any]:
+        allowed(token, req.map_id)
         started = time.perf_counter()
         localizer = store.get(req.map_id)
         if localizer is None:
@@ -154,6 +188,8 @@ def create_app(maps_dir: Path, fetch: Optional[Fetch] = None, token: Optional[st
             "x": round(result.x, 3), "y": round(result.y, 3), "z": round(result.z, 3),
             "heading_deg": round(result.heading_deg, 2), "pitch_deg": round(result.pitch_deg, 2),
             "inliers": result.inliers, "sigma_m": round(result.sigma_m, 3),
+            # The field of view the answer was worked out with. A phone that did not send one can send this back next time.
+            "fov_h_deg": round(result.fov_h_deg, 1),
             "t_capture_ms": req.t_capture_ms,
             "took_ms": int(round((time.perf_counter() - started) * 1000)),
         }
@@ -163,11 +199,20 @@ def create_app(maps_dir: Path, fetch: Optional[Fetch] = None, token: Optional[st
 
 def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="FortIRL localisation service")
-    parser.add_argument("--maps", required=True, type=Path, help="folder holding {map_id}/map.json and loc.npz")
+    parser.add_argument("--maps", required=True, type=Path, help="folder holding {map_id}/map.json and loc.npz (also where fetched maps are kept)")
+    parser.add_argument("--storage-root", type=Path, default=None,
+                        help="the game server's local storage folder: maps not yet in --maps are fetched from its maps/{user}/{map}/")
+    parser.add_argument("--token-secret", default=os.environ.get("LOC_TOKEN_SECRET") or None,
+                        help="require the game server's pass, signed with this secret (default: $LOC_TOKEN_SECRET; unset: open)")
     parser.add_argument("--port", type=int, default=8100)
     parser.add_argument("--host", default="0.0.0.0")
     args = parser.parse_args(argv)
-    uvicorn.run(create_app(args.maps, token=os.environ.get("FORT_LOC_TOKEN") or None), host=args.host, port=args.port)
+    fetch: Optional[Fetch] = None
+    if args.storage_root is not None:
+        from .job import make_map_fetcher
+        from .storage import LocalStorage
+        fetch = make_map_fetcher(LocalStorage(args.storage_root))
+    uvicorn.run(create_app(args.maps, fetch=fetch, token_secret=args.token_secret), host=args.host, port=args.port)
 
 
 if __name__ == "__main__":

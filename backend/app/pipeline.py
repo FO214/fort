@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import shlex
 import subprocess
 from typing import Any, Optional, Protocol
@@ -44,16 +45,18 @@ class NoPipeline:
 
 class LocalPipeline:
     """Runs a command on this machine with the scan reference as JSON on its
-    last argument. The command is the pipeline's own local worker; see
-    pipeline/README.md."""
+    last argument. The command is the pipeline's own local worker
+    (`pipeline/worker.py`), which is told where the storage folder and this
+    server are through its environment."""
 
-    def __init__(self, command: str) -> None:
+    def __init__(self, command: str, env: Optional[dict[str, str]] = None) -> None:
         self.command = shlex.split(command)
+        self.env = dict(env or {})
         self.running: list[subprocess.Popen[bytes]] = []
 
     async def start(self, ref: dict[str, str]) -> None:
         self.running = [p for p in self.running if p.poll() is None]
-        self.running.append(subprocess.Popen([*self.command, json.dumps(ref)]))
+        self.running.append(subprocess.Popen([*self.command, json.dumps(ref)], env={**os.environ, **self.env}))
 
 
 class ModalPipeline:
@@ -70,13 +73,13 @@ class ModalPipeline:
         await asyncio.to_thread(fn.spawn, ref)
 
 
-def make_pipeline(kind: str, local_cmd: Optional[str]) -> Pipeline:
+def make_pipeline(kind: str, local_cmd: Optional[str], local_env: Optional[dict[str, str]] = None) -> Pipeline:
     if kind == "modal":
         return ModalPipeline()
     if kind == "local":
         if not local_cmd:
             raise ValueError("PIPELINE=local needs LOCAL_PIPELINE_CMD")
-        return LocalPipeline(local_cmd)
+        return LocalPipeline(local_cmd, local_env)
     return NoPipeline()
 
 

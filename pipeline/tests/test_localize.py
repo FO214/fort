@@ -184,3 +184,55 @@ def test_a_rescaled_map_gives_rescaled_answers(house: Built) -> None:
             assert (b.x, b.y, b.z) == pytest.approx((a.x * factor, a.y * factor, a.z * factor), abs=0.02)
             assert b.heading_deg == pytest.approx(a.heading_deg, abs=0.2)
     assert compared >= 8
+
+
+# ---- when the phone does not say what its field of view is -----------------
+
+def crop_centre(image: np.ndarray, share: float) -> np.ndarray:
+    """The middle of a picture: what a longer lens would have seen from the same spot."""
+    h, w = image.shape[:2]
+    cw, ch = round(w * share), round(h * share)
+    x0, y0 = (w - cw) // 2, (h - ch) // 2
+    return image[y0:y0 + ch, x0:x0 + cw].copy()
+
+
+def fov_after_crop(fov_deg: float, share: float) -> float:
+    return float(np.degrees(2 * np.arctan(share * np.tan(np.radians(fov_deg) / 2))))
+
+
+def test_a_told_field_of_view_is_used_as_given(house: Built) -> None:
+    loc = localizer_for(house)
+    qdir = ev.DATA / "house" / "queries"
+    meta = json.loads((qdir / "queries.json").read_text())
+    r = loc.localize(cv2.imread(str(qdir / meta["queries"][3]["file"])), meta["hfov_deg"])
+    assert r.ok and r.fov_h_deg == pytest.approx(meta["hfov_deg"], abs=1e-6) and not r.fov_estimated
+
+
+@pytest.mark.parametrize("share", [1.0, 0.8, 0.7])
+def test_an_untold_field_of_view_is_worked_out(house: Built, share: float) -> None:
+    """A phone's stills are rarely framed like its video. Here the query
+    frames are cropped, as if taken through a longer lens than the scan was,
+    and sent with no field of view at all. The service has to notice: with
+    the scan's own field of view a 0.7 crop would put every answer about
+    40 percent too far from what it is looking at."""
+    loc = localizer_for(house)
+    qdir = ev.DATA / "house" / "queries"
+    meta = json.loads((qdir / "queries.json").read_text())
+    rigid = house.align.rigid()
+    true_fov = fov_after_crop(meta["hfov_deg"], share)
+    errors, fovs, tried = [], [], 0
+    for q in meta["queries"][:40]:
+        image = crop_centre(cv2.imread(str(qdir / q["file"])), share)
+        tried += 1
+        r = loc.localize(image, None, None)
+        if not r.ok:
+            continue
+        assert r.fov_estimated
+        fovs.append(r.fov_h_deg)
+        errors.append(float(np.linalg.norm(rigid.to_truth(np.array([r.x, r.y])) - np.array(q["position"][:2]))))
+    print(f"\ncrop {share}: true fov {true_fov:.1f}, answered {len(errors)}/{tried}, fov median {np.median(fovs):.1f} "
+          f"(p5 {np.percentile(fovs, 5):.1f}, p95 {np.percentile(fovs, 95):.1f}), position median {np.median(errors):.3f} m, p90 {np.percentile(errors, 90):.3f} m")
+    assert len(errors) >= 0.8 * tried
+    assert abs(float(np.median(fovs)) - true_fov) <= 1.5
+    assert np.median(errors) <= 0.05
+    assert np.percentile(errors, 90) <= 0.3

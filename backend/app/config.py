@@ -35,6 +35,7 @@ class Config:
     pipeline: str                        # "none", "local" (a process on this machine) or "modal"
     pipeline_hook_secret: str
     local_pipeline_cmd: Optional[str]
+    pipeline_server_url: str             # where a local pipeline finds this server, to report back
     # --- camera positioning during a match
     loc_url: Optional[str]
     loc_token_secret: Optional[str]
@@ -58,6 +59,7 @@ class Config:
             pipeline=e("PIPELINE", "none"),
             pipeline_hook_secret=e("PIPELINE_HOOK_SECRET", DEV_HOOK_SECRET),
             local_pipeline_cmd=e("LOCAL_PIPELINE_CMD"),
+            pipeline_server_url=e("PIPELINE_SERVER_URL", "http://127.0.0.1:8000").rstrip("/"),
             loc_url=(e("LOC_URL") or "").rstrip("/") or None,
             loc_token_secret=e("LOC_TOKEN_SECRET"),
         )

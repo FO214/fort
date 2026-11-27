@@ -126,11 +126,18 @@ out from the player's height).
 ```
 
 - `t` is seconds from the start of the clip, about ten samples a second.
-- `g` is the direction of gravity as a unit vector in the camera's own frame:
-  x to the right of the picture, y down the picture, z into the scene. A phone
-  held level in landscape reads close to `[0, 1, 0]`.
 - `steps` is the running step count.
-- `fov_h_deg` is the camera's horizontal field of view if the phone reports it.
+- `g` (optional) is the direction of gravity as a unit vector in the camera's
+  own frame: x to the right of the picture, y down the picture, z into the
+  scene. A phone held level in landscape reads close to `[0, 1, 0]`.
+- `fov_h_deg` (optional) is the camera's horizontal field of view.
+
+`g` and `fov_h_deg` are left out when the phone cannot vouch for them, and
+today's app leaves both out on real phones: how a phone's motion axes map
+onto its camera picture differs between models and has not been checked on
+hardware, and phones do not report a field of view for video. The pipeline
+does without (it finds "up" from the plane the camera moved in and works
+the field of view out from the pictures). The test scans carry both.
 
 For tests, a scan may instead carry `frames/000000.jpg ...` plus
 `frames.json` (`{ "fps": 3, "fov_h_deg": 68, "frames": [ { "file", "t", "g", "steps" } ] }`).
@@ -208,6 +215,12 @@ Only `map_id` and `image_b64` are required. `g` is gravity in the camera frame
 as in section 2. `prior` is where the app already thinks it is; the service
 may use it to narrow the search and must not trust it blindly.
 
+`fov_h_deg`, if sent, is used as given. If it is not, the service assumes the
+picture is framed like the scan was, tries wider and narrower as well, and
+tunes the best on the matches. Its answer says which field of view it used;
+the app collects those figures and, once it has a handful, sends their
+middle value back as `fov_h_deg`.
+
 Answer when it worked:
 
 ```json
@@ -215,13 +228,21 @@ Answer when it worked:
   "ok": true,
   "x": 3.42, "y": 2.11, "z": 1.33,
   "heading_deg": 87.5, "pitch_deg": -4.0,
-  "inliers": 96, "sigma_m": 0.15,
+  "inliers": 96, "sigma_m": 0.15, "fov_h_deg": 68.0,
   "t_capture_ms": 1732701234567, "took_ms": 180
 }
 ```
 
 `heading_deg` is the map heading the camera faces. `z` is the camera's height
 above the floor. `sigma_m` is the service's own estimate of its error.
+`fov_h_deg` is the field of view the answer was worked out with.
+
+**Whose metres.** The service answers in the metres of the `map.json` the
+pipeline wrote, and never hears about later changes. If the owner has
+resized the map since (`PATCH /maps/{id}` with `scale`), the game server
+tells each phone by how much (`loc.scale` in `started`, below), and the
+phone converts: answers are multiplied by it, and the `prior` it sends is
+divided by it.
 
 Answer when it did not: `{ "ok": false, "reason": "few_matches" }`. Reasons:
 `no_map`, `bad_image`, `few_matches`, `implausible` (the pose failed a sanity
@@ -229,8 +250,15 @@ check: under the floor, upside down against `g`, and so on).
 
 Also: `GET /health` and `POST /warm { "map_id": ... }` to load a map ahead of a match.
 
-Requests carry `Authorization: Bearer <token>` from the game server in
-production. The local development service accepts none.
+**Who may ask.** When a mission starts on a scanned map, the game server
+sends every phone `loc: { url, token, scale }` in `started`. `token` is a
+pass for that one map: a JWT signed with a secret the game server and the
+service share (`LOC_TOKEN_SECRET` on both; HS256; claims `map` and `exp`,
+four hours). The phone sends it as `Authorization: Bearer <token>` with
+`/localize` and `/warm`, and the service refuses a question about any other
+map, or with an expired or missing pass. A service run without the secret,
+as on a development machine, answers anyone who can reach it; `token` is
+then an empty string.
 
 ## 5. App and game server: what changes on the WebSocket
 
@@ -246,6 +274,11 @@ Added, server to clients:
   `pitch` its elevation, and `range` how far the bullet flew in metres: to the
   zombie it hit, or the weapon's reach, or the first wall in the way. The
   shooter's own phone draws its tracer at once and ignores its own `shot`.
+
+- `started` gains `loc: { "url", "token", "scale" }` on a scanned map: where
+  the positioning service is, this mission's pass for it, and how much the
+  map has been resized since it was built (section 4). Absent on a GPS map,
+  and when the server has no positioning service configured.
 
 `fire` itself is unchanged: the server already knows where each player stands
 and which way they face from `pos`.

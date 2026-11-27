@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from pathlib import Path
 
+import jwt
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from fortmap.serve import create_app
+from fortmap.serve import create_app, pass_allows
 from tools import evaluate as ev
 
 from .conftest import Built
@@ -46,7 +48,8 @@ def test_localize_answers_as_the_contract_says(client: TestClient, house: Built)
     r = client.post("/localize", json=body)
     assert r.status_code == 200
     a = r.json()
-    assert set(a) == {"ok", "x", "y", "z", "heading_deg", "pitch_deg", "inliers", "sigma_m", "t_capture_ms", "took_ms"}
+    assert set(a) == {"ok", "x", "y", "z", "heading_deg", "pitch_deg", "inliers", "sigma_m", "fov_h_deg", "t_capture_ms", "took_ms"}
+    assert a["fov_h_deg"] == 68.0                                       # told, so used as given
     assert a["ok"] is True and a["t_capture_ms"] == 1732701234567
     assert isinstance(a["inliers"], int) and isinstance(a["took_ms"], int) and a["took_ms"] < 2000
     rigid = house.align.rigid()
@@ -93,12 +96,54 @@ def test_cors_is_open(client: TestClient) -> None:
     assert client.get("/health", headers={"Origin": "http://localhost:8081"}).headers["access-control-allow-origin"] == "*"
 
 
-def test_token_is_enforced_when_set(maps_dir: Path) -> None:
-    guarded = TestClient(create_app(maps_dir, token="s3cret"))
-    assert guarded.get("/health").status_code == 200
-    assert guarded.post("/warm", json={"map_id": "house"}).status_code == 401
-    assert guarded.post("/warm", json={"map_id": "house"}, headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert guarded.post("/warm", json={"map_id": "house"}, headers={"Authorization": "Bearer s3cret"}).json() == {"ok": True}
+SECRET = "the-secret-the-game-server-and-this-service-share"
+
+
+def game_server_pass(map_id: str, secret: str = SECRET, lasts_s: float = 3600) -> dict[str, str]:
+    """A pass made exactly as the game server makes it (backend/app/api.py, loc_grant)."""
+    token = jwt.encode({"map": map_id, "exp": int(time.time() + lasts_s)}, secret, algorithm="HS256")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_with_a_secret_set_only_the_game_servers_pass_for_that_map_gets_in(maps_dir: Path) -> None:
+    guarded = TestClient(create_app(maps_dir, token_secret=SECRET))
+    _, image = query("house", 5)
+    assert guarded.get("/health").status_code == 200                                     # health is public
+    for path, body in (("/warm", {"map_id": "house"}), ("/localize", {"map_id": "house", "image_b64": image})):
+        assert guarded.post(path, json=body).status_code == 401                                              # no pass
+        assert guarded.post(path, json=body, headers={"Authorization": "Bearer nonsense"}).status_code == 401
+        assert guarded.post(path, json=body, headers=game_server_pass("office")).status_code == 401          # a pass for another map
+        assert guarded.post(path, json=body, headers=game_server_pass("house", lasts_s=-5)).status_code == 401   # expired
+        assert guarded.post(path, json=body, headers=game_server_pass("house", secret="someone-else")).status_code == 401
+        assert guarded.post(path, json=body, headers=game_server_pass("house")).json()["ok"] is True
+
+
+def test_a_pass_is_only_ever_accepted_as_hs256() -> None:
+    good = jwt.encode({"map": "house", "exp": int(time.time()) + 60}, SECRET, algorithm="HS256")
+    assert pass_allows(good, SECRET, "house") and not pass_allows(good, SECRET, "house", now=time.time() + 120)
+    # A token that claims to need no signature, and one signed another way with the same key: both refused.
+    unsigned = jwt.encode({"map": "house", "exp": int(time.time()) + 60}, None, algorithm="none")
+    other = jwt.encode({"map": "house", "exp": int(time.time()) + 60}, SECRET, algorithm="HS512")
+    assert not pass_allows(unsigned, SECRET, "house") and not pass_allows(other, SECRET, "house")
+    for junk in ("", "a.b", "a.b.c", "....", good + "x", good[:-2]):
+        assert not pass_allows(junk, SECRET, "house")
+    # A pass with no expiry is not a pass.
+    assert not pass_allows(jwt.encode({"map": "house"}, SECRET, algorithm="HS256"), SECRET, "house")
+
+
+def test_a_map_built_by_a_local_pipeline_is_found_in_the_game_servers_storage(tmp_path: Path, house: Built) -> None:
+    """`--storage-root`: the service looks in maps/{user}/{map}/ of the server's local storage."""
+    from fortmap.job import make_map_fetcher
+    from fortmap.storage import LocalStorage
+
+    storage = LocalStorage(tmp_path / "storage")
+    for name in ("map.json", "loc.npz"):
+        storage.upload(house.out_dir / name, f"maps/u_ada/m_home/{name}")
+    c = TestClient(create_app(tmp_path / "cache", fetch=make_map_fetcher(storage)))
+    assert c.post("/warm", json={"map_id": "m_home"}).json() == {"ok": True}
+    assert c.post("/warm", json={"map_id": "m_other"}).json() == {"ok": False, "reason": "no_map"}
+    _, image = query("house", 5)
+    assert c.post("/localize", json={"map_id": "m_home", "image_b64": image}).json()["ok"] is True
 
 
 def test_missing_map_is_fetched_once(tmp_path: Path, house: Built) -> None:
