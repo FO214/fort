@@ -229,12 +229,40 @@ minutes each on four cores). The reconstruction is cached under
 
 ## Known limits and choices worth knowing
 
-* A stretch of the walk that is tied to the rest by only a few matches (the
-  camera swung past a blank surface at arm's length) can be reconstructed at
-  the wrong size. The pipeline detects the resulting jumps in the camera
-  path and fails with a message asking for a slower scan, rather than emit a
-  distorted map. This happened with an earlier, more hurried version of the
-  synthetic office walk.
+* **Frames placed on too little evidence are left out, and that costs
+  coverage.** Structure from motion sometimes places a frame, or a few in a
+  row, on a handful of matches: the camera swung past a blank surface, or
+  turned on the spot in a room it had only just entered. Three safeguards
+  run after the reconstruction (`sfm.py`): frames far from where their
+  neighbours in time say they should be are dropped; so are frames that see
+  fewer than 30 of the model's points; and where two frames in a row share
+  (almost) no points, the model is not tied together across that place, so
+  seven frames either side (a little over two seconds) are dropped. That
+  last rule exists because of a measured case: after such a cut in the
+  office scan, seven frames were placed up to 1.3 m and 25 degrees out
+  while every other frame was within centimetres, and a phone standing
+  there was told with confidence that it was a metre from where it stood.
+  The price is that the map and the positioning database are thinner near
+  a cut: a room may be mapped only as far as the remaining frames saw, and
+  a phone looking into it may get no answer. No answer is the better
+  failure. `report.json` lists the frames left out (`left_out`).
+* If a whole stretch is placed at the wrong size, so the camera leaps about
+  over many frames, nothing can patch it and the scan is refused with a
+  message asking for a slower one.
+* **These results vary a little from build to build.** COLMAP run on several
+  threads does not give bit-identical reconstructions, so the same scan
+  built twice differs in which frames are weak. The numbers under "Measured
+  results" are from one build; the tests' bars sit below them for that
+  reason.
+* A false door or two can appear where two real doorways face each other
+  across a narrow corridor (the gap between their corners is door-sized).
+  It adds a route node there and does no other harm.
+* A test walker steered the way the server steers a zombie now and then
+  clips the end of a wall by a few centimetres going round a corner. The
+  route graph is mended where that is seen (a node is added at the spot)
+  and tried again with the very walkers the finished map is judged with.
+  A map is refused if a walker cannot arrive or more than one in a hundred
+  crosses a wall, not for a single clipped corner.
 * Furniture lower than the camera that gives few points (a coffee table)
   ends up as floor, not as walls. Tall furniture becomes walls. For a game
   where walls block shots and sight this is arguably right, but zombies will
@@ -255,10 +283,17 @@ minutes each on four cores). The reconstruction is cached under
   secret or the environment): a pass names one map and expires. Without the
   secret it answers anyone who can reach it.
 * A phone rarely knows its camera's field of view. When a question comes
-  without one, the service starts from the scan's own framing, tries wider
-  and narrower, tunes the best on the matches, and says in its answer what
-  it used (`fov_h_deg`). Tested by cropping the held-out frames, as a longer
-  lens would: see `test_an_untold_field_of_view_is_worked_out`.
+  without one, the service starts from the scan's own framing and tries
+  wider and narrower (from about two thirds to one and a half times): the
+  right one makes the most matches agree. Facing one flat wall, a longer
+  lens and standing further back look alike, so the scan's framing is kept
+  unless another is clearly better, and the answer says whether the picture
+  could tell (`fov_sure`) as well as what was used (`fov_h_deg`). The app
+  collects the sure figures and sends their middle value back from then on.
+  Tested by cropping the held-out frames, as a longer lens would
+  (`test_an_untold_field_of_view_is_worked_out`): with a 57 and a 50 degree
+  lens against a 68 degree scan, the learnt value was within 0.1 degree,
+  and positions within 2 cm once it was sent.
 
 ## Licences of the main dependencies
 
