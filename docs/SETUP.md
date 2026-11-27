@@ -41,6 +41,8 @@ Then fix the one place the old repository's address is written down:
    `…000002_supabase_security.sql`). Or with the Supabase CLI:
    `supabase link --project-ref YOUR-REF && supabase db push`.
    The second file also creates the private storage bucket `fortirl`.
+   (Both files were checked on a plain Postgres with stand-ins for
+   Supabase's own schemas: `supabase/tests/security_check.sql`.)
 3. **Sign-in by emailed code.** Authentication → Providers → Email: on.
    Authentication → Email Templates → *Magic Link*: put the code in the
    email, for example `Your FortIRL code is {{ .Token }}`. (By default
