@@ -1,11 +1,13 @@
 """
-FortIRL blaster, version 0.4 (rifle): every printed part, as parametric CAD.
+FortIRL blaster, version 0.5 (rifle): every printed part, as parametric CAD.
 
     python blaster.py            writes print/*.stl (ready to slice), assembly/*.stl (for pictures),
                                  blaster.step (for editing in real CAD) and report.json
 
 A rifle layout: a full stock, a receiver with the grip, trigger and magazine,
 a handguard, and a round barrel shroud with an orange muzzle. About 620 mm.
+A stand slides onto a rail under the front of the barrel, so the gun can be
+stood on a table on that and the foot of its grip.
 
 Axes: X runs along the barrel (0 at the butt), Y is up, Z is across the gun.
 The body is a clamshell: side A is z >= 0, side B is z <= 0, and each side is
@@ -85,6 +87,25 @@ BAY = (338, 424, 20, 42, 7)               # electronics bay: x0, x1, y0, y1, hal
 POST = (404.0, 32.0)                      # a post through the bay, for a screw
 CABLE_SLOT = (409, 415)                   # ahead of the phone mount and past the bay's screw post: the board sits at the
                                           # back of the bay, so its plug and cable get a long, gentle run to here
+
+# ---- the stand: a dovetail rail under the front of the barrel shroud, and a foot that slides onto it from the muzzle end.
+# Seen from the front the rail is a neck with a dovetail below it: the neck is long enough that the stand's jaws pass
+# under the muzzle cap, which is wider than the shroud.
+RAIL_NECK = 4.0                           # half the neck's width
+RAIL_NECK_Y = 8.5                         # where the neck ends and the dovetail begins
+RAIL_FLOOR_Y = 3.5                        # the rail's underside
+RAIL_FLARE = (RAIL_NECK_Y - RAIL_FLOOR_Y) / math.tan(math.radians(60))    # how much wider each side is at the bottom
+STAND_RAIL_X = (550.0, 574.0)             # the rail at full section. Ahead of that its end slopes up to the shroud at 45 degrees
+STAND_X = (552.0, 582.0)                  # the stand, pushed home
+STAND_FIT = 0.3                           # the gap between rail and slot, each side and underneath
+STAND_HALF = 12.5                         # half the width of the block that holds the slot
+FOOT_SPREAD = 44.0                        # the feet reach this far either side of the barrel
+CATCH_X = 556.0                           # a groove across the rail's underside that the stand's spring leaf clicks into
+CATCH_DEEP, CATCH_BITE = 0.85, 0.65       # how deep the groove is, and how far the leaf's bump reaches into it
+LEAF_X = (552.0, 562.0)                   # the spring leaf: a strip of the slot's floor, held at one side only
+LEAF_T = 1.1
+KEY_Y = (-1.5, 3.5)                       # a bar across the back of the socket (heights from the barrel's axis) and a slot
+KEY_LEN = 7.0                             # across the shroud's root: with a stand hung on it the shroud must not turn
 
 # ---- the outside, from the side. Each mass is a shape drawn in X and Y and given a thickness.
 STOCK = [(0, 46), (0, -28), (8, -36), (34, -36), (40, -28), (48, -21.65), (170, 18), (170, 54),
@@ -433,6 +454,11 @@ def make_body():
              teardrop_x(BARREL_Y, TENON_R + 0.25, RIB_X[1], SOCKET_X[1], 13.0)]
     body = body.cut(union(cuts))
 
+    # A bar across the back of the socket. The shroud's root has a slot that fits over it, so the shroud cannot turn
+    # (the stand hangs from a rail under it). The bar is off-centre, so the shroud only goes in rail-down.
+    body = body.union(box(SOCKET_X[0] - 1, SOCKET_X[0] + KEY_LEN, BARREL_Y + KEY_Y[0], BARREL_Y + KEY_Y[1],
+                          -TENON_R - 0.25, TENON_R + 0.25))
+
     # A post through the bay for a screw, so the handguard cannot gape in the middle.
     body = body.union(rod_z(POST[0], POST[1], 9, -bh - 0.5, bh + 0.5))
 
@@ -511,9 +537,27 @@ def ringed(x0, x1, r, grooves, depth=1.5, width=3.0):
     return pts
 
 
+def stand_rail():
+    """The rail under the shroud that the stand slides onto. Its front end slopes at 45 degrees: that is what lets
+    it print (the shroud stands on its front end, so the rail grows out of the tube), and it is the stop the stand
+    is pushed home against."""
+    w0, w1 = RAIL_NECK, RAIL_NECK + RAIL_FLARE
+    top = BARREL_Y - SHROUD_R + 3.0                           # inside the tube's wall
+    rail = section_x([(top, -w0), (RAIL_NECK_Y, -w0), (RAIL_FLOOR_Y, -w1), (RAIL_FLOOR_Y, w1), (RAIL_NECK_Y, w0), (top, w0)],
+                     STAND_RAIL_X[0], STAND_RAIL_X[1] + 20)
+    k = STAND_RAIL_X[1] - RAIL_FLOOR_Y                        # the sloped end is the plane x = k + y
+    rail = rail.cut(prism([(k + RAIL_FLOOR_Y - 2, RAIL_FLOOR_Y - 2), (k + 60, RAIL_FLOOR_Y - 2), (k + 60, 40), (k + 40, 40)], -20, 20))
+    # The catch: a groove across the underside, with 45 degree sides so that it prints and so that a firm pull
+    # brings the stand back off.
+    groove = prism([(CATCH_X - CATCH_DEEP - 0.01, RAIL_FLOOR_Y - 0.01), (CATCH_X + CATCH_DEEP + 0.01, RAIL_FLOOR_Y - 0.01),
+                    (CATCH_X, RAIL_FLOOR_Y + CATCH_DEEP)], -20, 20)
+    return rail.cut(groove)
+
+
 def make_shroud():
     """The barrel shroud: a round tube with ring ridges at the back and vents at the front. Its narrow root
-    sits in the handguard, locked by a rib. Prints standing on its front end."""
+    sits in the handguard, locked by a rib and kept from turning by a slot across its end. Under its front is
+    the rail for the stand. Prints standing on its front end."""
     bore = 7.0
     g0, g1 = RIB_X[0] - 0.6, RIB_X[1] + 0.6
     profile = [(SOCKET_X[0] + 1, bore), (SOCKET_X[0] + 1, TENON_R),
@@ -522,12 +566,16 @@ def make_shroud():
     profile += ringed(BODY_END, SHROUD_END, SHROUD_R, (479, 488, 497, 506, 515, 524))
     profile += [(SHROUD_END, bore)]
     s = turned_x(profile)
-    # Vents: two rings of six slots.
+    # Vents: two rings of six slots. None straight underneath: the rail is there.
     for x in (534, 562):
         for k in range(6):
+            if k == 3:
+                continue
             slot = box(x, x + 21, SHROUD_R - 4, SHROUD_R + 2, -2.6, 2.6).rotate((0, 0, 0), (1, 0, 0), k * 60)
             s = s.cut(slot.translate((0, BARREL_Y, 0)))
-    return s
+    s = s.union(stand_rail())
+    # The slot that fits over the bar in the socket.
+    return s.cut(box(SOCKET_X[0], SOCKET_X[0] + KEY_LEN + 0.6, BARREL_Y + KEY_Y[0] - 0.3, BARREL_Y + KEY_Y[1] + 0.3, -20, 20))
 
 
 def make_muzzle():
@@ -541,6 +589,58 @@ def make_muzzle():
         port = box(604.5, 616, r - 5, r + 2, -3, 3).rotate((0, 0, 0), (1, 0, 0), 45 + k * 90)
         m = m.cut(port.translate((0, BARREL_Y, 0)))
     return m
+
+
+# ------------------------------------------------------------------ the stand
+
+def make_stand():
+    """A foot for the front of the gun. It slides onto the rail under the barrel from the muzzle end until it
+    meets the rail's sloped end, and a spring leaf in the floor of its slot clicks into the groove under the
+    rail. A firm pull forwards brings it off again. Its two feet stand on the same plane as the foot of the
+    grip, so the gun sits level on a table.
+
+    Seen from the front it is the same shape all the way through (an A), so it prints lying on its back face
+    with no supports, and the leaf, which bends within the layers, does not split along them."""
+    x0, x1 = STAND_X
+    foot_y = GRIP_BASE[0][0]                                    # the plane the grip stands on
+    top = RAIL_NECK_Y - STAND_FIT                               # the jaws' tops: under the muzzle cap with room to spare
+    floor = RAIL_FLOOR_Y - STAND_FIT
+    h = STAND_HALF
+
+    def both(points):                                           # a shape and its mirror image, run the length of the stand
+        return [section_x(points, x0, x1), section_x([(y, -z) for (y, z) in points], x0, x1)]
+
+    block = section_x([(top, -h), (top, h), (-7, h), (-11, h - 4), (-11, -h + 4), (-7, -h)], x0, x1)
+    legs = both([(-3, h - 7.5), (-3, h), (foot_y + 3, FOOT_SPREAD - 2), (foot_y + 3, FOOT_SPREAD - 9.5)])
+    feet = both([(foot_y, FOOT_SPREAD - 15), (foot_y, FOOT_SPREAD - 1), (foot_y + 1, FOOT_SPREAD),
+                 (foot_y + 5, FOOT_SPREAD), (foot_y + 5, FOOT_SPREAD - 15)])
+    tie_y = -58.0                                               # the bar of the A
+    reach = (h - 7.5) + (FOOT_SPREAD - 9.5 - (h - 7.5)) * (-3 - tie_y) / (-3 - (foot_y + 3))
+    tie = section_x([(tie_y + 3, -reach - 1), (tie_y + 3, reach + 1), (tie_y - 3, reach + 3), (tie_y - 3, -reach - 3)], x0, x1)
+    stand = union([block, tie] + legs + feet)
+
+    # The slot: the rail's own section, a little larger, closed at the front by a wall that matches the rail's
+    # sloped end.
+    w0 = RAIL_NECK + STAND_FIT
+    w1 = w0 + (RAIL_NECK_Y - floor) / math.tan(math.radians(60))
+    slot = section_x([(top + 2, -w0), (RAIL_NECK_Y, -w0), (floor, -w1), (floor, w1), (RAIL_NECK_Y, w0), (top + 2, w0)], x0 - 1, x1 + 1)
+    k = STAND_RAIL_X[1] - RAIL_FLOOR_Y + STAND_FIT              # the wall's inside face is the plane x = k + y
+    slot = slot.intersect(prism([(x0 - 2, floor - 1), (k + floor - 1, floor - 1), (k + top + 3, top + 3), (x0 - 2, top + 3)], -30, 30))
+    stand = stand.cut(slot)
+
+    # The spring leaf: a strip of the slot's floor at the back of the stand, held along one side and free along
+    # the other, with a gap under it to bend into. A ridge near its free edge is what clicks into the rail.
+    lx0, lx1 = LEAF_X
+    under = floor - LEAF_T
+    free = w1 - 1.8                                             # the leaf's free edge
+    gaps = [box(lx0 - 1, lx1 + 0.8, under - 1.3, under, -w1 + 0.1, free + 1.0),          # under the leaf
+            box(lx0 - 1, lx1 + 0.8, under - 1.3, floor + 0.01, free, free + 1.0),        # past its free edge
+            box(lx1, lx1 + 0.8, under - 1.3, floor + 0.01, -w1 + 0.1, free + 1.0)]       # across its front end
+    stand = stand.cut(union(gaps))
+    bx = CATCH_X + (CATCH_DEEP - CATCH_BITE)                    # so the ridge bears on the groove's front side when home
+    rise = RAIL_FLOOR_Y + CATCH_BITE - floor
+    ridge = prism([(bx - rise, floor), (bx + rise, floor), (bx, floor + rise)], free - 3.0, free - 0.2)
+    return stand.union(ridge)
 
 
 # ------------------------------------------------------------------ the moving parts
@@ -679,6 +779,8 @@ def lay_flat(name, shape):
         s = shape.rotate((0, 0, 0), (0, 1, 0), 90)                  # on its front face (the jaw: on its back)
     elif name == "barrel_shroud":
         s = shape.rotate((0, 0, 0), (0, 1, 0), 90)                  # standing on its front end
+    elif name == "stand":
+        s = shape.rotate((0, 0, 0), (0, 1, 0), -90)                 # on its back face: the same shape all the way up
     else:
         s = shape                                                   # side A, trigger: as drawn
     bb = s.val().BoundingBox()
@@ -702,6 +804,7 @@ def main():
     parts["magazine"] = make_magazine()
     parts["clamp_base"] = make_clamp_base()
     parts["clamp_jaw"] = make_clamp_jaw()
+    parts["stand"] = make_stand()
 
     report = {"parts": {}, "checks": {}, "marks": {}}
     for name, shape in parts.items():
@@ -738,6 +841,31 @@ def main():
         leg_top = CH_FLOOR + w + 4 - 6
         c[f"jaw_at_{int(w)}mm_leg_in_guide_mm"] = round(min(86.0, leg_top) - max(43.3, leg_top - LEG_LEN), 1)
     c["phone_hits_clamp_mm3"] = round(overlap(parts["clamp_base"], phone) + overlap(parts["clamp_jaw"], phone), 2)
+
+    # ---- the stand: pushed home it touches nothing but the rail, it comes on and off past the muzzle, and the catch bites
+    stand, shroud, muzzle = parts["stand"], parts["barrel_shroud"], parts["muzzle"]
+    c["stand_home_hits_shroud_mm3"] = round(overlap(shroud, stand), 2)
+    c["stand_home_hits_muzzle_or_body_mm3"] = round(overlap(muzzle, stand) + overlap(body, stand), 2)
+    c["stand_sliding_past_the_muzzle_hits_it_mm3"] = round(sum(overlap(muzzle, stand.translate((d, 0, 0))) for d in (6, 14, 24, 40, 70)), 2)
+    c["stand_catch_bites_when_1mm_out_mm3"] = round(overlap(shroud, stand.translate((1.0, 0, 0))), 3)
+    c["stand_pushed_past_its_stop_by_1mm_mm3"] = round(overlap(shroud, stand.translate((-1.0, 0, 0))), 2)
+    c["stand_catch_bite_mm"] = CATCH_BITE
+    sb = stand.val().BoundingBox()
+    lowest = min(shape.val().BoundingBox().ymin for n, shape in parts.items() if n != "stand")
+    c["stand_feet_y_mm"] = round(sb.ymin, 2)
+    c["lowest_point_of_the_gun_without_it_y_mm"] = round(lowest, 2)          # the foot of the grip
+    c["stand_feet_apart_mm"] = round(sb.zlen, 1)
+    c["stand_to_grip_foot_mm"] = round((STAND_X[0] + STAND_X[1]) / 2 - (GRIP_BASE[0][1] + GRIP_BASE[0][2]) / 2, 0)
+    # Where the weight is, taking every printed part as equally dense and adding a 200 g phone: it has to lie
+    # between the grip's foot and the stand, or the gun tips over.
+    dense = 0.55e-3                                                           # grams per cubic millimetre, as printed (walls and sparse fill)
+    masses = [(volume(shape) * dense, shape.val().Center().x) for shape in parts.values()] + [(200.0, CH_X1 - 4.5)]
+    total = sum(m for m, _ in masses)
+    cgx = sum(m * x for m, x in masses) / total
+    c["weight_with_phone_g_roughly"] = round(total, 0)
+    c["centre_of_weight_x_mm"] = round(cgx, 0)
+    c["grip_foot_x_mm"] = [GRIP_BASE[0][1], GRIP_BASE[0][2]]
+    c["share_of_weight_on_the_stand"] = round((cgx - (GRIP_BASE[0][1] + GRIP_BASE[0][2]) / 2) / c["stand_to_grip_foot_mm"], 2)
 
     # ---- how close does each magnet get to its sensor?
     def arm_magnet(deg):
@@ -778,6 +906,8 @@ def main():
         "wire": [182 + RX, BAY[0] + 2, 36], "screen": [CH_X1 - 9.1, CH_FLOOR + 38], "length": OVERALL,
         "trigger_blade": [PIVOT[0] - 3, -14], "clamp_x": CLAMP_X + 21, "rib": [RIB_X[0] + 3, BARREL_Y],
         "grip": [list(grip_at(y)) + [y] for y in (-20, -43, -55, -64, -85, -99)],
+        "stand": {"x": list(STAND_X), "rail_x": list(STAND_RAIL_X), "rail_y": RAIL_FLOOR_Y, "catch_x": CATCH_X,
+                  "foot_y": GRIP_BASE[0][0], "spread": FOOT_SPREAD, "top_y": RAIL_NECK_Y, "grip_foot_x": (GRIP_BASE[0][1] + GRIP_BASE[0][2]) / 2},
     }
     json.dump(report, open(os.path.join(HERE, "report.json"), "w"), indent=1)
 

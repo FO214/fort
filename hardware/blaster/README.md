@@ -1,16 +1,43 @@
-# FortIRL blaster, version 0.4
+# FortIRL blaster, version 0.5
 
 A rifle-shaped shell for the phone, 620 mm long, in twelve printed parts: a
 full stock, a receiver with the grip, trigger and magazine, a handguard, and
 a round barrel shroud with an orange muzzle. The phone sits across the top in
 a two-jaw clamp that adjusts to its width. The trigger and the magazine each
 carry a small magnet; two sensors and one small board inside tell the app
-when you fire and reload.
+when you fire and reload. A thirteenth part, a stand, slides onto a rail
+under the front of the barrel so the gun can be stood on a table.
 
 **This is an early version. It has not been printed.** The files are valid
 solids and the parts do not collide in the model, but fits, spring feel, the
 grip in a real hand and the phone clamp can only be proven by printing it.
 Expect to change a few numbers after the first print.
+
+## What changed from version 0.4: a stand
+
+- **A stand that slides on and off** (`stand.stl`). Seen from the front it
+  is an A, 110 mm tall, with two feet 88 mm apart. Its feet are on the same
+  plane as the foot of the grip, so the gun sits level on a table on those
+  two things, barrel parallel to the table, stock and magazine clear of it.
+  About a third of the gun's weight (with a phone on it) rests on the stand.
+- **How it goes on.** Under the front of the barrel shroud there is now a
+  short dovetail rail (24 mm long, 14 mm wide at the bottom), printed as
+  part of the shroud. The stand's slot is the rail's own shape. Slide it on
+  from the muzzle end: it passes under the muzzle cap, stops against the
+  rail's sloped front end, and a spring leaf in the floor of its slot
+  clicks into a groove under the rail. A firm pull forwards brings it off.
+  There are no screws and no loose pieces.
+- **The barrel shroud can no longer turn.** It used to be free to rotate in
+  its socket, which did not matter when nothing hung from it. Now a bar
+  across the back of the socket sits in a slot across the shroud's root.
+  The bar is off-centre, so the shroud only goes in with the rail
+  underneath. **This changes the shroud and both handguard pieces**: a
+  version 0.4 shroud or handguard will not fit a version 0.5 one.
+- The shroud has no vent slot straight underneath any more: the rail is
+  there.
+- The spring leaf bends within the layers of the print, not across them
+  (the stand prints on its back, and the leaf runs across the slot), so it
+  should not split along layer lines. It moves 0.65 mm.
 
 ## What changed from version 0.3
 
@@ -42,9 +69,9 @@ Expect to change a few numbers after the first print.
 ## What is in here
 
 ```
-print/*.stl        twelve parts, already turned the way they should sit on the printer
+print/*.stl        thirteen parts, already turned the way they should sit on the printer
 renders/*.png      pictures of the assembled gun, both sides, the grip, the inside,
-                   where each piece of hardware goes, and the print layout
+                   where each piece of hardware goes, the stand, and the print layout
 blaster.step       the same parts as solids, for opening in real CAD
 blaster.py         the source: every dimension is a number in this file (CadQuery)
 schematic.png      the wiring
@@ -61,12 +88,13 @@ report.json        the checks the build ran: collisions, magnet distances, sizes
 | body_B_stock | 133 x 86 x 18 | |
 | body_A_handguard | 148 x 58 x 19 | |
 | body_B_handguard | 132 x 54 x 19 | |
-| barrel_shroud | 36 x 36 x 167 | stands on its front end; needs 170 mm of height |
+| barrel_shroud | 36 x 46 x 167 | stands on its front end; needs 170 mm of height. The rail is on its side as it prints; its sloped end is what lets it print without supports |
 | muzzle | 42 x 42 x 34 | stands on its front face; print in orange |
 | magazine | 52 x 27 x 108 | stands on its base plate |
 | clamp_base | 43 x 90 x 52 | the bottom jaw |
 | clamp_jaw | 81 x 122 x 29 | the top jaw, on its back |
 | trigger | 28 x 51 x 8 | |
+| stand | 88 x 111 x 30 | on its back; 65 cm3, about 36 g at 15% infill. Use 4 walls: the legs carry the gun |
 
 - Needs a 220 x 220 mm bed or bigger.
 - **The six body pieces print with their inside face on the bed and their
@@ -185,6 +213,16 @@ in the channel: 3.3 V, ground, and one signal from each sensor.
   that works with either pole of the magnet and has an operate point of
   roughly 5 to 10 mT. A more sensitive one fires earlier in the pull.
 - Whether the shroud is a snug fit in its socket and the muzzle on the shroud (0.25 mm clearance a side).
+- **The stand's fit on its rail.** There is 0.3 mm of room each side and
+  underneath (`STAND_FIT`). Too loose and the gun rocks on it; too tight and
+  it will not slide. Print the stand first, with a short test piece of the
+  rail if you can, before committing to the 167 mm shroud.
+- **The stand's click.** The ridge on the spring leaf reaches 0.65 mm into
+  the groove (`CATCH_BITE`) and the leaf is 1.1 mm thick (`LEAF_T`). If it
+  falls off when the gun is carried, raise the bite to 0.8; if it is hard to
+  pull off, thin the leaf to 0.9. PETG is kinder to the leaf than PLA.
+- Whether the gun stands steady. The feet are hard plastic: stick-on felt or
+  rubber dots stop it sliding on a smooth table.
 - Whether the board, its plug and the cable fit the bay. A 23 mm board and a
   plug take about 45 mm of its 86 mm. A short, thin cable or a right-angle plug makes it easier.
 - Whether the top jaw slides freely in its guides (0.25 mm clearance a side) without rocking.

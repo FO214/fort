@@ -45,7 +45,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.Mesh
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const camera = new THREE.PerspectiveCamera(28, W / H, 10, 6000);
 
-const COLORS = { receiver: 0x3a4147, furniture: 0x59616a, barrel_shroud: 0x2b3035, trigger: 0xd4a34f, magazine: 0xcfcbbb, muzzle: 0xe8742a, clamp_base: 0x8b949d, clamp_jaw: 0x8b949d, _phone: 0x08090a };
+const COLORS = { receiver: 0x3a4147, furniture: 0x59616a, barrel_shroud: 0x2b3035, trigger: 0xd4a34f, magazine: 0xcfcbbb, muzzle: 0xe8742a, clamp_base: 0x8b949d, clamp_jaw: 0x8b949d, stand: 0x8b949d, _phone: 0x08090a };
 const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, metalness: 0.02, ...o });
 const loader = new STLLoader();
 const load = (url) => new Promise((res, rej) => loader.load(url, (g) => { g.computeVertexNormals(); res(g); }, undefined, rej));
@@ -78,7 +78,7 @@ const deg = (d) => (d * Math.PI) / 180;
 const M = ${JSON.stringify(MARKS)};
 window.setUp = async () => {
   for (const n of ['body_A_stock', 'body_A_receiver', 'body_A_handguard', 'body_B_stock', 'body_B_receiver', 'body_B_handguard']) await add('assembly', n, n.endsWith('receiver') ? COLORS.receiver : COLORS.furniture);
-  for (const n of ['barrel_shroud', 'muzzle', 'trigger', 'magazine', 'clamp_base', 'clamp_jaw', '_phone']) await add('assembly', n, COLORS[n]);
+  for (const n of ['barrel_shroud', 'muzzle', 'trigger', 'magazine', 'clamp_base', 'clamp_jaw', 'stand', '_phone']) await add('assembly', n, COLORS[n]);
   meshes._phone.material.roughness = 0.25;
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(152, 70), new THREE.MeshBasicMaterial({ map: screenTexture() }));
   scr.position.set(M.screen[0], M.screen[1], 0); scr.rotation.y = -Math.PI / 2; scr.name = '_screen'; group.add(scr); meshes._screen = scr;
@@ -113,6 +113,8 @@ window.setUp = async () => {
 
 window.show = (names) => { group.visible = true; if (window.plateGroup) window.plateGroup.visible = false; for (const [n, m] of Object.entries(meshes)) m.visible = names === 'all' ? true : names.includes(n); };
 window.offsets = (o) => { for (const m of Object.values(meshes)) m.position.z = m.userData.z0 ?? (m.userData.z0 = m.position.z); for (const [n, dz] of Object.entries(o)) if (meshes[n]) meshes[n].position.z = meshes[n].userData.z0 + dz; };
+// Move one part along the barrel and up or down (the stand, shown part-way on).
+window.shift = (name, dx, dy) => { const m = meshes[name]; if (m) { m.position.x = dx || 0; m.position.y = dy || 0; } };
 window.view = (pos, look, light) => {
   camera.position.set(...pos); camera.lookAt(...look); camera.updateMatrixWorld();
   sun.position.set(...light); sun.target.position.set(...look); fill.position.set(-light[0], light[1] * 0.4, -light[2]);
@@ -176,17 +178,17 @@ server.listen(0, async () => {
   const CLAMP = ['clamp_base', 'clamp_jaw', '_phone', '_screen'];
   const OUTSIDE = BODY.concat(['barrel_shroud', 'muzzle', 'trigger', 'magazine', '_screws']).concat(CLAMP);
   const only = process.argv[2];
-  const NOTE = 'Version 0.4. Not yet printed or tested.';
+  const NOTE = 'Version 0.5. Not yet printed or tested.';
   const L = MARKS.length, mid = L / 2;
 
   if (!only || only === 'hero') {
-    await page.evaluate(([o, mid, note, L]) => { window.show(o); window.offsets({}); window.labels([]); window.text('FORTIRL BLASTER', 'Rendered from the print files. ' + L + ' mm long, twelve printed parts. The body steps between 14 and 41 mm wide; the grip is an oval with finger grooves.', note); window.view([mid - 120, 230, 1010], [mid, 90, 0], [mid - 500, 700, 700]); }, [OUTSIDE, mid, NOTE, L]);
+    await page.evaluate(([o, mid, note, L]) => { window.show(o); window.offsets({}); window.labels([]); window.text('FORTIRL BLASTER', 'Rendered from the print files. ' + L + ' mm long, twelve printed parts and a stand that slides on. The body steps between 14 and 41 mm wide; the grip is an oval with finger grooves.', note); window.view([mid - 120, 230, 1010], [mid, 90, 0], [mid - 500, 700, 700]); }, [OUTSIDE, mid, NOTE, L]);
     await shot('1-blaster');
   }
   if (!only || only === 'detail') {
     await page.evaluate(([o, note]) => { window.show(o); window.offsets({}); window.labels([]); window.text('UP CLOSE', 'Raised plates and bosses, a sunk port, bevelled steps from one mass to the next. Black screw heads sit just below the surface.', note); window.view([150, 190, 470], [250, 78, 0], [-150, 500, 500]); }, [OUTSIDE, NOTE]);
     await shot('2-up-close');
-    await page.evaluate(([o, note]) => { window.show(o.filter((n) => n !== '_phone' && n !== '_screen')); window.offsets({}); window.labels([]); window.text('THE FRONT END', 'A round barrel shroud with ring ridges and vents, and an orange muzzle. No front grip.', note); window.view([900, 150, 430], [505, 160, 0], [900, 600, 500]); }, [OUTSIDE, NOTE]);
+    await page.evaluate(([o, note]) => { window.show(o.filter((n) => n !== '_phone' && n !== '_screen')); window.offsets({}); window.labels([]); window.text('THE FRONT END', 'A round barrel shroud with ring ridges and vents, and an orange muzzle. The rail underneath is where the stand slides on.', note); window.view([900, 150, 430], [505, 160, 0], [900, 600, 500]); }, [OUTSIDE, NOTE]);
     await shot('3-front-end');
   }
   if (!only || only === 'player') {
@@ -228,21 +230,22 @@ server.listen(0, async () => {
       const sz = (n) => S[n][0].toFixed(0) + ' x ' + S[n][1].toFixed(0) + ' mm';
       const row1 = [['body_B_receiver', 0, C.receiver, sz('body_B_receiver')], ['body_A_receiver', 226, C.receiver, sz('body_A_receiver')], ['body_A_stock', 416, C.furniture, sz('body_A_stock')], ['body_B_stock', 592, C.furniture, sz('body_B_stock')]];
       const row2 = [['body_A_handguard', 0, C.furniture, sz('body_A_handguard')], ['body_B_handguard', 170, C.furniture, sz('body_B_handguard')], ['magazine', 326, C.magazine, 'stands up'], ['clamp_base', 400, C.clamp, ''],
-        ['clamp_jaw', 466, C.clamp, 'on its back'], ['trigger', 570, C.trigger, ''], ['muzzle', 620, C.muzzle, 'print in orange'], ['barrel_shroud', 686, C.shroud, 'stands up, 167 mm']];
+        ['clamp_jaw', 466, C.clamp, 'on its back'], ['trigger', 570, C.trigger, ''], ['muzzle', 620, C.muzzle, 'print in orange'], ['barrel_shroud', 686, C.shroud, 'stands up, 167 mm'],
+        ['stand', 740, C.clamp, 'on its back, 30 mm']];
       await window.plate(row1.map(([name, x, color]) => ({ name, x, z: 0, color })).concat(row2.map(([name, x, color]) => ({ name, x, z: 190, color }))));
       window.view([390, 1180, 760], [390, 0, -10], [-200, 1100, 400]);
       const lab = [];
       row1.forEach(([name, x, , size], k) => lab.push({ at: [x + 40, 15, -S[name][1] * 0.62, 0], text: name + (size ? '\n' + size : ''), dx: -10 + k * 6, dy: -130 }));
       row2.forEach(([name, x, , size], k) => lab.push({ at: [x + 14, 15, 150, 0], text: name + (size ? '\n' + size : ''), dx: 6, dy: k % 2 ? 150 : 205 }));
       window.labels(lab);
-      window.text('THE PRINT FILES', 'All twelve parts, the way they print. Body pieces: inside face down, outside up. Round parts and the magazine stand up. No supports.', note);
+      window.text('THE PRINT FILES', 'All thirteen parts, the way they print. Body pieces: inside face down, outside up. Round parts and the magazine stand up; the stand lies on its back. No supports.', note);
     }, [C, NOTE, Object.fromEntries(Object.entries(REPORT.parts).map(([k, v]) => [k, v.on_the_bed_mm]))]);
     await shot('7-print-layout');
   }
   if (!only || only === 'spots') {
     await page.evaluate(([o, i, note, M, clamp]) => {
       window.show(o.filter((n) => !n.startsWith('body_A') && n !== '_screws' && !clamp.includes(n)).concat(i)); window.offsets({});
-      window.text('WHERE THE HARDWARE GOES', 'Side B lying open with the parts in place (drawn as simple blocks). Every part has its own pocket, so you build it flat on a table.', 'Version 0.4. Not yet printed.');
+      window.text('WHERE THE HARDWARE GOES', 'Side B lying open with the parts in place (drawn as simple blocks). Every part has its own pocket, so you build it flat on a table.', 'Version 0.5. Not yet printed.');
       window.view([322, 103.5 + 52, 430], [322, 103.5 + 29, 0], [200, 700, 700]);
       window.labels([
         { at: [M.sensor1[0], M.sensor1[1], 2], text: 'Sensor 1\npocket in front of the trigger, legs up', dx: -70, dy: -372 },
@@ -287,5 +290,66 @@ server.listen(0, async () => {
     }, [OUTSIDE, NOTE, { girth: REPORT.checks.grip_girth_at_the_palm_mm, reach: REPORT.checks.grip_back_to_trigger_mm }]);
     await shot('11-grip');
   }
+  const ST = MARKS.stand;
+  if (!only || only === 'stand') {
+    // Standing on a table: the foot of the grip and the stand's two feet.
+    await page.evaluate(([o, note, ST, C]) => {
+      window.show(o.concat(['stand'])); window.offsets({}); window.shift('stand', 0, 0);
+      window.text('STANDING ON ITS STAND', 'A stand slides onto a rail under the front of the barrel. Its feet are level with the foot of the grip, so the gun sits flat on a table.', note);
+      window.view([930, 150, 760], [385, 78, 0], [900, 800, 600]);
+      window.labels([
+        { at: [(ST.x[0] + ST.x[1]) / 2, ST.foot_y + 2, ST.spread], text: 'Two feet\n' + C.stand_feet_apart_mm + ' mm apart, level with the grip', dx: 60, dy: 110 },
+        { at: [ST.grip_foot_x, ST.foot_y + 2, 16], text: 'Foot of the grip\nthe other thing it stands on', dx: -220, dy: 120 },
+        { at: [(ST.x[0] + ST.x[1]) / 2, ST.top_y - 4, 12.5], text: 'Stand\nslides on, clicks, pulls off', dx: 120, dy: -150 },
+        { at: [C.centre_of_weight_x_mm, 20, 18], text: 'Where the weight is\n' + Math.round(C.share_of_weight_on_the_stand * 100) + '% of it rests on the stand', dx: -60, dy: -235 },
+      ]);
+    }, [OUTSIDE, NOTE, ST, REPORT.checks]);
+    await shot('12-on-its-stand');
+    // Side on, low: level, and nothing else touches the table.
+    await page.evaluate(([o, note, mid]) => {
+      window.show(o.concat(['stand'])); window.offsets({}); window.shift('stand', 0, 0); window.labels([]);
+      window.text('LEVEL', 'From the side. The barrel is parallel to the table; the stock and the magazine hang clear of it.', note);
+      window.view([mid + 20, 62, 1250], [mid + 20, 62, 0], [mid - 300, 800, 700]);
+    }, [OUTSIDE, NOTE, mid]);
+    await shot('13-stand-side');
+  }
+  if (!only || only === 'slide') {
+    // The stand part-way on, seen from in front and a little above, with the phone clamp left off.
+    await page.evaluate(([o, note, ST, clamp]) => {
+      window.show(o.filter((n) => !clamp.includes(n)).concat(['stand'])); window.offsets({}); window.shift('stand', 50, 0);
+      window.text('ON AND OFF', 'Slide it on from the muzzle end until it stops and clicks. A firm pull forwards brings it off. Nothing to screw, nothing to lose.', note);
+      window.view([800, 250, 290], [588, 82, 0], [900, 700, 500]);
+      window.labels([
+        { at: [ST.x[1] + 50 - 12, ST.top_y - 0.3, 0], text: 'Slot\nthe rail\'s own shape, closed at the front', dx: 190, dy: -120 },
+        { at: [ST.x[0] + 50 + 4, ST.rail_y - 0.3, 3.5], text: 'Spring leaf\na strip of the slot\'s floor with a ridge on it:\nit clicks into a groove under the rail', dx: 200, dy: 40 },
+        { at: [ST.rail_x[1] - 6, ST.rail_y + 2, 6.8], text: 'Rail\na dovetail under the barrel,\nprinted as part of the shroud', dx: -330, dy: 120 },
+      ]);
+    }, [OUTSIDE, NOTE, ST, CLAMP]);
+    await shot('14-stand-on-and-off');
+    // The rail from underneath, stand taken away.
+    await page.evaluate(([o, note, ST, clamp]) => {
+      window.show(o.filter((n) => !clamp.includes(n))); window.offsets({}); window.shift('stand', 0, 0);
+      window.text('THE RAIL', 'What stays on the gun when the stand is off: a short rail under the barrel, about the size of a thumb. Seen from below.', note);
+      window.view([668, 26, 150], [566, 108, 0], [900, 300, 600]);
+      window.labels([
+        { at: [ST.rail_x[0] + 10, ST.rail_y, 6.8], text: 'Dovetail\nwider at the bottom, so the\nstand cannot drop off', dx: -150, dy: 150 },
+        { at: [ST.catch_x, ST.rail_y, 0], text: 'Groove\nwhere the stand\'s spring leaf clicks in', dx: -330, dy: 20 },
+        { at: [ST.rail_x[1] + 5, ST.rail_y + 5, 0], text: 'Sloped end\nthe stand is pushed home against it', dx: 150, dy: 190 },
+      ]);
+    }, [OUTSIDE, NOTE, ST, CLAMP]);
+    await shot('15-stand-rail');
+    // The stand from the front: an A.
+    await page.evaluate(([note, ST, P, C]) => {
+      window.show(['stand', 'barrel_shroud', 'muzzle']); window.offsets({}); window.shift('stand', 0, 0);
+      window.text('THE STAND', 'The same shape all the way through, so it prints lying on its back with no supports. ' + P.on_the_bed_mm[0] + ' x ' + P.on_the_bed_mm[1] + ' mm on the bed, ' + P.on_the_bed_mm[2] + ' mm tall, about ' + Math.round(P.volume_cm3 * 0.55) + ' g.', note);
+      window.view([1180, 96, 150], [560, 66, 0], [900, 600, 500]);
+      window.labels([
+        { at: [ST.x[1], ST.foot_y + 2, ST.spread], text: C.stand_feet_apart_mm + ' mm across the feet', dx: -60, dy: 90 },
+        { at: [ST.x[1], ST.top_y - 4, 12.5], text: 'Jaws\nwrap the rail; they pass under the muzzle', dx: -330, dy: -40 },
+      ]);
+    }, [NOTE, ST, REPORT.parts.stand, REPORT.checks]);
+    await shot('16-stand-front');
+  }
+  await page.evaluate(() => window.shift('stand', 0, 0));
   await browser.close(); server.close();
 });

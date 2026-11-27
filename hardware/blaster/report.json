@@ -17,7 +17,7 @@
    ]
   },
   "body_A_handguard": {
-   "volume_cm3": 98.5,
+   "volume_cm3": 98.9,
    "on_the_bed_mm": [
     148.0,
     58.0,
@@ -41,7 +41,7 @@
    ]
   },
   "body_B_handguard": {
-   "volume_cm3": 86.2,
+   "volume_cm3": 86.6,
    "on_the_bed_mm": [
     132.0,
     54.0,
@@ -49,10 +49,10 @@
    ]
   },
   "barrel_shroud": {
-   "volume_cm3": 111.0,
+   "volume_cm3": 114.2,
    "on_the_bed_mm": [
     36.0,
-    36.0,
+    45.5,
     167.0
    ]
   },
@@ -95,6 +95,14 @@
     122.0,
     28.8
    ]
+  },
+  "stand": {
+   "volume_cm3": 64.8,
+   "on_the_bed_mm": [
+    88.0,
+    111.2,
+    30.0
+   ]
   }
  },
  "checks": {
@@ -117,6 +125,23 @@
   "jaw_at_95mm_hits_body_mm3": 0.0,
   "jaw_at_95mm_leg_in_guide_mm": 39.0,
   "phone_hits_clamp_mm3": 0.0,
+  "stand_home_hits_shroud_mm3": 0.0,
+  "stand_home_hits_muzzle_or_body_mm3": 0.0,
+  "stand_sliding_past_the_muzzle_hits_it_mm3": 0.0,
+  "stand_catch_bites_when_1mm_out_mm3": 1.12,
+  "stand_pushed_past_its_stop_by_1mm_mm3": 37.23,
+  "stand_catch_bite_mm": 0.65,
+  "stand_feet_y_mm": -103.0,
+  "lowest_point_of_the_gun_without_it_y_mm": -103.12,
+  "stand_feet_apart_mm": 88.0,
+  "stand_to_grip_foot_mm": 394.0,
+  "weight_with_phone_g_roughly": 867.0,
+  "centre_of_weight_x_mm": 316.0,
+  "grip_foot_x_mm": [
+   149.4,
+   195.8
+  ],
+  "share_of_weight_on_the_stand": 0.36,
   "trigger_magnet_to_sensor_rest_mm": 11.4,
   "trigger_magnet_to_sensor_pulled_mm": 4.6,
   "magazine_magnet_to_sensor_rest_mm": 14.9,
@@ -382,6 +407,22 @@
     15.43765925925926,
     -99
    ]
-  ]
+  ],
+  "stand": {
+   "x": [
+    552.0,
+    582.0
+   ],
+   "rail_x": [
+    550.0,
+    574.0
+   ],
+   "rail_y": 3.5,
+   "catch_x": 556.0,
+   "foot_y": -103,
+   "spread": 44.0,
+   "top_y": 8.5,
+   "grip_foot_x": 172.60000000000002
+  }
  }
 }
