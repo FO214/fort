@@ -70,6 +70,10 @@ test('a scan becomes a map through the real pipeline, and a mission on it is pos
   expect((await json(await fetch(`${stack.api}/scans/${scanId}/done`, { method: 'POST', headers: auth }))).scan.status).toBe('queued');
 
   // ---- the app shows it being built, stage by stage, with no help from the test
+  // (My maps was opened before the scan existed and had nothing to watch; opening it again is what the app does
+  // itself when a scan or an import finishes uploading.)
+  await ada.page.getByTestId('back-top').click();
+  await ada.page.getByTestId('maps-open').click();
   const row = ada.page.getByTestId('scan-House');
   await expect(row).toContainText('Building the map', { timeout: 60_000 });
   const stages = new Set<string>();
