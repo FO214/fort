@@ -26,6 +26,13 @@ const TIPS = [
   'Finish back where you started, looking the same way.',
 ];
 
+/**
+ * Five megabits a second: plenty for the mapping pipeline, which works on
+ * frames 960 pixels wide, and it keeps a 40-second clip near 25 MB, under
+ * the 50 MB a file may be on Supabase's free plan.
+ */
+const SCAN_BITRATE = 5_000_000;
+
 /** Minutes and seconds. */
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -162,7 +169,7 @@ export function ScanScreen() {
   const canFinish = rec.recording && rec.elapsedS >= MIN_SCAN_S;
   return (
     <View style={styles.root} testID="scan-capture">
-      {cameraOk ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" mode="video" mute videoQuality="720p" /> : null}
+      {cameraOk ? <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" mode="video" mute videoQuality="720p" videoBitrate={SCAN_BITRATE} /> : null}
       {!landscape ? (
         <View style={[StyleSheet.absoluteFill, styles.turn]}>
           <Icon name="rotate" size={44} color={colors.textPrimary} />
