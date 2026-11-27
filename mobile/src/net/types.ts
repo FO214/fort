@@ -40,7 +40,8 @@ export interface MapInfo {
 
 export interface MapChoice { id: string; name: string; kind?: 'gps' | 'scan' }
 /** Where to send camera frames on a scanned map, and the pass for doing so. */
-export interface LocGrant { url: string; token: string }
+/** `scale`: map metres per metre of the positioning service's answers (the owner may have resized the map since it was built). */
+export interface LocGrant { url: string; token: string; scale?: number }
 
 /** `[id, type, x, y, hp, state, target]` */
 export type ZombieRow = [number, number, number, number, number, number, string | null];

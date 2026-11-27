@@ -63,14 +63,18 @@ class Context:
             raise LookupError(map_id)
         register_map({**m.data, "id": m.id, "name": m.name})
 
-    def loc_grant(self, map_id: str) -> Optional[dict[str, str]]:
-        """Where a phone sends camera frames during a match on this map, and its pass for doing so."""
+    def loc_grant(self, map_id: str, scale: float = 1.0) -> Optional[dict[str, Any]]:
+        """Where a phone sends camera frames during a match on this map, and its pass for doing so.
+
+        `scale` is how much the owner has resized the map since it was built.
+        The positioning database is never rebuilt for that: it answers in the
+        scan's own metres, and the phone multiplies by `scale`."""
         if not self.cfg.loc_url:
             return None
         token = ""
         if self.cfg.loc_token_secret:
             token = jwt.encode({"map": map_id, "exp": int(time.time()) + LOC_TOKEN_S}, self.cfg.loc_token_secret, algorithm="HS256")
-        return {"url": self.cfg.loc_url, "token": token}
+        return {"url": self.cfg.loc_url, "token": token, "scale": round(float(scale), 6)}
 
 
 class DevSignIn(BaseModel):

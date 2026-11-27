@@ -174,8 +174,27 @@ def test_the_host_plays_on_their_own_saved_map_and_the_squad_is_placed_by_camera
                 # Where to send camera frames, and a pass that names this map and nothing else.
                 assert started["loc"]["url"] == "https://loc.example.test"
                 assert jwt.decode(started["loc"]["token"], LOC_SECRET, algorithms=["HS256"])["map"] == "m_adas"
+                assert started["loc"]["scale"] == 1.0
             snap = until(ada, "snap")
             assert [(p["x"], p["y"]) for p in snap["p"]] == [(3.0, 5.0), (3.0, 5.0)]       # everyone begins at the scan's start
+
+
+def test_a_resized_map_tells_the_phones_how_far_it_has_grown_from_its_positioning_database(server):
+    """The positioning database is built once, in the scan's own metres. A map
+    the owner has resized says by how much, so each phone can convert."""
+    token, uid = account(server, "Ada")
+    save_map(server, uid, "m_adas")
+    k = 2.0 / 1.8
+    assert server.patch("/maps/m_adas", headers={"Authorization": f"Bearer {token}"}, json={"scale": k}).status_code == 200
+    with server.websocket_connect("/ws") as ada:
+        ada.send_json({"t": "create", "name": "Ada", "auth": token})
+        until(ada, "welcome")
+        ada.send_json({"t": "set_map", "map": "m_adas"})
+        until(ada, "lobby")
+        lobby = until(ada, "lobby")
+        assert lobby["map"]["walls"][1] == pytest.approx([20 * k, 0, 20 * k, 10 * k], abs=0.01)
+        ada.send_json({"t": "start"})
+        assert until(ada, "started")["loc"]["scale"] == pytest.approx(k, rel=1e-5)
 
 
 def test_a_host_who_is_not_signed_in_is_offered_only_the_built_in_maps(server):

@@ -8,6 +8,7 @@ import { Glide, MUZZLE_M, TRACER_S, TracerBuffer, rayReach, screenPoint, tagPlac
 import { GunDecoder, cmdDebounce, cmdIdentify, cmdPulse, encodePacket, fromBase64, parsePacket, toBase64 } from '../src/gun/protocol';
 import { OrientationTracker, pitchFromAttitude } from '../src/game/orientation';
 import { PositionTracker, STEP_M } from '../src/game/position';
+import { priorFor, toMap } from '../src/loc/scale';
 import { StepDetector } from '../src/game/steps';
 import { PENDING_SHOT_S, expire, settle, shownAmmo, willFire } from '../src/game/ammo';
 import { EARSHOT_M, FULL_AT_M, HordeEar, RATE_MAX, RATE_MIN, hordeVoice, nearestDistance } from '../src/game/horde';
@@ -416,6 +417,23 @@ test.describe('position from the camera, on a scanned map', () => {
     p.setFrame({ origin: [43.47, -80.54], rotation_deg: 0, start: [0, 0] }, 0);
     p.onVisual(8, 2, 0.15, 1);
     expect(p.estimate(1)).toMatchObject({ x: 0, y: 0, hasFix: false });
+  });
+});
+
+test.describe('a map that was resized after it was built', () => {
+  test('answers from the positioning service are stretched onto the map, and guesses shrunk back', () => {
+    const k = 2.0 / 1.8;                        // "this doorway is 1.8 m on the map but 2.0 m really"
+    const fix = toMap(9, 4.5, 0.2, k);
+    expect(fix.x).toBeCloseTo(10, 6); expect(fix.y).toBeCloseTo(5, 6); expect(fix.sigma).toBeCloseTo(0.2222, 3);
+    const prior = priorFor(fix.x, fix.y, 2, k);
+    expect(prior.x).toBeCloseTo(9, 2); expect(prior.y).toBeCloseTo(4.5, 2);
+    expect(prior.radius_m).toBeCloseTo(8 / k, 2);
+  });
+
+  test('a map nobody resized passes straight through', () => {
+    expect(toMap(3, 4, 0.3, 1)).toEqual({ x: 3, y: 4, sigma: 0.3 });
+    expect(priorFor(3.004, 4.006, 0.5, 1)).toEqual({ x: 3, y: 4.01, radius_m: 5 });      // never searched tighter than 5 m
+    expect(priorFor(0, 0, 100, 1).radius_m).toBe(30);                                    // nor wider than 30 m
   });
 });
 

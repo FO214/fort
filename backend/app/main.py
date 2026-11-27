@@ -255,7 +255,7 @@ def _with_loc(room: Room, started: dict[str, Any]) -> dict[str, Any]:
     placed on it (docs/protocols.md, section 4)."""
     if room.map.kind != "scan":
         return started
-    grant = ctx.loc_grant(room.map.id)
+    grant = ctx.loc_grant(room.map.id, room.map.loc_scale)
     return {**started, "loc": grant} if grant else started
 
 

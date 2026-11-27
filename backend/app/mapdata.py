@@ -74,6 +74,7 @@ class MapData:
     kind: str = "gps"                        # gps: placed by GPS · scan: placed by camera
     doors: list[tuple[float, float, float, float]] = field(default_factory=list)
     spawn_hidden: bool = False               # prefer spawn points out of every player's sight
+    loc_scale: float = 1.0                   # map metres per metre of the positioning database (see rescale_map)
     nav: Optional[Nav] = field(default=None, compare=False, repr=False)
 
     # ---- construction ----------------------------------------------------
@@ -106,6 +107,7 @@ class MapData:
             kind="scan" if d.get("kind") == "scan" else "gps",
             doors=[(float(w[0]), float(w[1]), float(w[2]), float(w[3])) for w in d.get("doors", [])],
             spawn_hidden=bool(sp.get("hidden", False)),
+            loc_scale=float((d.get("loc") or {}).get("scale", 1.0)) if isinstance(d.get("loc"), dict) else 1.0,
             nav=nav,
         )
 

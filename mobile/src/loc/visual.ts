@@ -14,6 +14,7 @@ import { useEffect } from 'react';
 import { clock, tracking } from '../game/tracking';
 import { useStore } from '../store';
 import { grabFrame } from './camera';
+import { priorFor, toMap } from './scale';
 
 /** Between fixes once placed. */
 const PERIOD_MS = 1000;
@@ -59,6 +60,8 @@ export async function localiseOnce(): Promise<boolean> {
   if (!frame) return false;
   const takenAt = clock();
   const pose = tracking.pose();
+  // The service answers in the scan's own metres; the map may have been resized since.
+  const k = st.loc.scale && st.loc.scale > 0 ? st.loc.scale : 1;
   locDebug.sent++;
   const answer = await post(st.loc.url, st.loc.token, '/localize', {
     map_id: st.map.id,
@@ -66,7 +69,7 @@ export async function localiseOnce(): Promise<boolean> {
     t_capture_ms: Date.now(),
     ...hints(),
     // Where we already think we are narrows the search; before the first fix there is nothing to offer.
-    ...(pose.hasFix ? { prior: { x: Math.round(pose.x * 100) / 100, y: Math.round(pose.y * 100) / 100, radius_m: Math.max(5, Math.min(30, pose.acc * 4)) } } : {}),
+    ...(pose.hasFix ? { prior: priorFor(pose.x, pose.y, pose.acc, k) } : {}),
   });
   if (!answer) { locDebug.errors++; locDebug.lastReason = 'unreachable'; return false; }
   locDebug.lastTookMs = answer.took_ms ?? 0;
@@ -74,7 +77,8 @@ export async function localiseOnce(): Promise<boolean> {
   // The map may have changed under us while the answer was on its way (the mission ended, the host went back to the lobby).
   if (useStore.getState().map?.id !== st.map.id) return false;
   locDebug.placed++; locDebug.lastReason = ''; locDebug.lastSigma = answer.sigma_m ?? 0; locDebug.lastInliers = answer.inliers ?? 0;
-  tracking.onVisual({ k: 'visual', x: answer.x, y: answer.y, sigma: answer.sigma_m ?? 0.3, heading: answer.heading_deg, at: takenAt });
+  const fix = toMap(answer.x, answer.y, answer.sigma_m ?? 0.3, k);
+  tracking.onVisual({ k: 'visual', x: fix.x, y: fix.y, sigma: fix.sigma, heading: answer.heading_deg, at: takenAt });
   return true;
 }
 
