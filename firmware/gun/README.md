@@ -56,15 +56,19 @@ Every gun gets the same build.
 ```sh
 python3 -m venv ~/pio && ~/pio/bin/pip install platformio      # once
 cd firmware/gun
+~/pio/bin/pio run                                              # build only, no board needed
 ~/pio/bin/pio run -t upload                                    # board plugged into the computer by USB
 ~/pio/bin/pio device monitor                                   # see what it is doing
 ```
 
-The first build downloads the compiler and the Bluetooth library
-(NimBLE-Arduino), so it needs the internet.
+The first build downloads the compiler, the Arduino core and the Bluetooth
+library (NimBLE-Arduino), so it needs the internet.
 
 If upload can't find the board: hold BOOT, plug in, release, retry.
 For an ESP32-C3 board use `~/pio/bin/pio run -e esp32-c3 -t upload`.
+
+The build step has been checked. Upload and the monitor have not. See
+[What has been checked](#what-has-been-checked).
 
 ## Test without the app
 
@@ -170,6 +174,36 @@ sh firmware/gun/test/run_host_tests.sh
 
 It prints one line per test and a total. It exits with an error if a test
 fails.
+
+## What has been checked
+
+The firmware builds. It has not yet run on a board.
+
+| Check | Result |
+|---|---|
+| Host tests of `gun_core.h` | 29 pass |
+| Build for `esp32-s3`, compile and link | Passes. About 566 000 bytes of flash and 33 000 bytes of RAM |
+| Build for `esp32-c3`, compile and link | Passes. About 590 000 bytes of flash and 24 000 bytes of RAM |
+| `main.cpp` with `-Wall -Wextra`, both boards | No warnings |
+| Upload, the monitor, and everything the gun does once it runs | Not checked. No board was connected |
+
+There is room for 1 310 720 bytes of flash, so both builds are under half
+of it.
+
+The builds used PlatformIO Core 6.2.0, Arduino core 3.3.12 (ESP-IDF 5.5.5),
+GCC 14.2.0 (`esp-14.2.0_20260121`) and NimBLE-Arduino 2.3.9.
+
+They differ from the steps under [Flash](#flash) in one way. The machine
+that ran them could not reach the PlatformIO registry, so it could not
+download the platform that `platformio.ini` names (`espressif32`, version 8).
+It used the pioarduino release `55.03.312` in its place, which brings the
+same Arduino core and the same compiler, and it took NimBLE-Arduino from its
+`2.3.9` tag on GitHub. So the registry platform itself is untried. If it
+gives trouble, a comment in `platformio.ini` shows the line to swap in.
+
+Use NimBLE-Arduino 2.3.8 or later, which is what `platformio.ini` asks for.
+With an older one the firmware still builds, but this Arduino core frees the
+Bluetooth memory at start-up and Bluetooth then fails to start.
 
 ## Files
 
