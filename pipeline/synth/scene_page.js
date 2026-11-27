@@ -8,10 +8,13 @@
 // SIFT needs texture to hold on to, so every surface gets its own seeded,
 // non-repeating picture: blotchy paint, stripes or bricks, posters with
 // text, scuffs, a tiled floor with rugs, a panelled ceiling with lights.
-// Furniture is covered the same way as the walls.
+// Furniture is covered the same way as the walls. The pictures carry fine
+// speckle as well as large shapes: a camera a metre from a wall sees only a
+// square metre of it, and without small detail that view is a blur with
+// nothing in it to match.
 import * as THREE from '/three.module.js';
 
-const WALL_PPM = 160;     // texture pixels per metre on walls
+const WALL_PPM = 224;     // texture pixels per metre on walls
 const FLOOR_PPM = 128;
 
 function rng(seed) {
@@ -202,7 +205,7 @@ function wallTexture(lengthM, heightM, seed) {
   blotches(ctx, rand, 90, 0.5);
   blotches(ctx, rand, 22, 0.35);
   blotches(ctx, rand, 5, 0.25);
-  speckles(ctx, rand, Math.round(lengthM * heightM * 260), 4.5);
+  speckles(ctx, rand, Math.round(lengthM * heightM * 1100), 4.5);
   // A few long scribbles, like cables or cracks.
   for (let i = 0; i < Math.ceil(lengthM * 0.8); i++) {
     ctx.strokeStyle = hsl(rand.range(0, 360), rand.range(10, 70), rand.range(15, 45));
@@ -259,7 +262,7 @@ function floorTexture(widthM, depthM, seed) {
   blotches(ctx, rand, 120, 0.5);
   blotches(ctx, rand, 30, 0.35);
   blotches(ctx, rand, 6, 0.22);
-  speckles(ctx, rand, Math.round(widthM * depthM * 220), 4);
+  speckles(ctx, rand, Math.round(widthM * depthM * 500), 4);
   for (let i = 0; i < Math.round(widthM * depthM * 0.12); i++) {
     const rw = rand.range(0.5, 1.6) * FLOOR_PPM;
     const rh = rand.range(0.4, 1.1) * FLOOR_PPM;

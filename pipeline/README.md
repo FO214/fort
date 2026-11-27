@@ -23,13 +23,13 @@ code. See "What has not been verified".
 
 | Stage | File | What it does |
 |---|---|---|
-| scan | `fortmap/scan.py` | Reads the upload (mp4 clips with motion logs, or a folder of frames) and picks about 3 sharp frames a second, at most 340, long side 960 px. |
+| scan | `fortmap/scan.py`, `fortmap/importers.py` | Reads the upload (mp4 clips with motion logs, a folder of frames, or a `capture.zip` from a LiDAR scanning app) and picks about 3 sharp frames a second, at most 340, long side 960 px. |
 | features | `fortmap/features.py` | SIFT keypoints (OpenCV), stored as RootSIFT bytes. One seam (`FeatureBackend`) for a different extractor later. |
 | matching | `fortmap/pairs.py` | Matches each frame with the 10 after it, plus loop closures: the most similar-looking frames from elsewhere in the walk (VLAD vectors learnt from the scan itself; no downloaded vocabulary). |
-| sfm | `fortmap/sfm.py` | COLMAP incremental mapping through pycolmap: camera path and a cloud of 3D points. Refuses a model whose camera path jumps about (a reconstruction that came apart). |
-| level | `fortmap/level.py` | Finds up (gravity log or camera axes, refined by the plane the cameras lie in), the floor (where the points stop), and the scale (phone height over camera height; step count as a cross-check). Turns the model so walls run along the axes. Never mirrors. |
+| sfm | `fortmap/sfm.py` | COLMAP incremental mapping through pycolmap: camera path and a cloud of 3D points. Frames tied in by too few matches are left out; a frame or two placed wildly are dropped; a model whose camera path jumps about over many frames (a reconstruction that came apart) is refused. |
+| level | `fortmap/level.py` | Finds up (gravity log or camera axes, refined by the plane the cameras lie in), the floor (where the points stop), and the scale (phone height over camera height; step count as a cross-check). When the scan carries the camera positions a device tracked, scale and up come from fitting the model to those instead. Turns the model so walls run along the axes. Never mirrors. |
 | floorplan | `fortmap/floorplan.py` | Casts every camera-to-point sight line across a 10 cm grid: cells crossed are free, cells where points land are solid. Walkable space is the free piece containing the camera path. Its edge, simplified, is the walls. Gaps in walls under 1.3 m are doors. |
-| graph | `fortmap/navgraph.py` | Route nodes on the skeleton of the walkable space, at doors and beside doors; edges where the game server's own `Nav.clear` says so; spawn points; helicopter at the far end. Then test walkers are run and nodes added wherever one fails. |
+| graph | `fortmap/navgraph.py` | Route nodes on the skeleton of the walkable space and a good step to either side of every door (never in a doorway: see the file for why the server's steering needs that); edges where the game server's own `Nav.clear` says so; spawn points; helicopter at the far end. Then test walkers are run and nodes added wherever one fails. |
 | locdb | `fortmap/locdb.py` | Keeps the well-observed 3D points with one averaged descriptor each. |
 | validate | `fortmap/validate.py` | Loads the map with the server's `MapData.from_dict`, checks every rule in protocols section 3, and runs test walkers steered by the server's `Nav.waypoint`. A map that fails is not written. |
 | preview | `fortmap/preview.py` | Draws `preview.png`. |
@@ -98,6 +98,52 @@ req = urllib.request.Request("http://localhost:8100/localize", json.dumps(body).
 print(urllib.request.urlopen(req).read().decode())
 EOF
 ```
+
+## Importing a LiDAR capture
+
+A scan folder may hold a single `capture.zip` (beside `scan.json`) instead
+of clips or frames: the raw export of an app that scans rooms with an
+iPhone's LiDAR. Two exports are understood:
+
+* **Polycam**, "raw data" export: `keyframes/images/*.jpg` with
+  `keyframes/cameras/*.json` (the `corrected_` versions are used when
+  present).
+* **3D Scanner App**, "all data" export: `frame_NNNNN.jpg` with
+  `frame_NNNNN.json`.
+
+Anything else is refused with a message naming those two.
+
+What it buys: these apps track the phone while it scans, so the export says
+where the camera was for every picture, in real metres, in a frame that
+knows which way is up. The pipeline takes only those positions (it still
+works out the camera directions itself), fits its reconstruction to them,
+and gets the map's **true scale and level** from the fit: `scale_source`
+becomes `"device_tracking"`, and the phone height in `scan.json` is not
+used. The depth maps and meshes in the export are ignored; walls still
+come from the pictures.
+
+The fit is checked before it is believed. Positions that are missing on
+too many frames, that cover less than two metres, that fit the camera path
+poorly (median more than 0.15 m off, after setting aside frames that
+disagree), or whose "up" is more than 20 degrees from the plane the camera
+moved in, are not used: the map is then built the ordinary way, and
+`report.json` says why under `device_tracking`.
+
+The same works without a zip: in the frames layout each frame may carry
+`"pos": [x, y, z]` (metres, in the capturing device's own tracking frame),
+with `"up"` (default `[0, 1, 0]`) and `"source"` at the top of
+`frames.json`.
+
+The zip is treated as hostile: entries with absolute paths, `..` or
+symbolic links make the whole capture refused, only pictures and JSON
+files are unpacked, and their number and size are capped.
+
+**Unverified:** both layouts were written from public descriptions of the
+apps' exports. No real export from either app has been through this code.
+The tests build look-alike zips from the synthetic house and its true
+camera poses. Things that may differ in a real export: file and key names,
+timestamp units, whether the pictures match the listed intrinsics, and how
+well the tracking holds over a long capture.
 
 ## Synthetic scans and tests
 
@@ -171,7 +217,9 @@ minutes each on four cores). The reconstruction is cached under
 * **Supabase storage.** `SupabaseStorage` uses the official `supabase`
   package and has been run only against a stand-in client in the tests.
   `LocalStorage` is tested for real.
-* **LiDAR.** `scan.json` records whether the phone has it; nothing uses it.
+* **Real LiDAR captures.** Importing a Polycam or 3D Scanner App export is
+  written from public descriptions and tested on look-alikes only (see
+  "Importing a LiDAR capture"). The LiDAR depth itself is not used.
 * **More than one floor, ramps and stairs.** The level stage assumes one
   flat floor.
 * **The hook receiver** is exercised here against a pretend server. The real

@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import numpy as np
+
 from . import __version__
 from .features import FeatureSet, extract_all, get_backend
 from .floorplan import build_floorplan
@@ -33,7 +35,7 @@ from .navgraph import build_layout
 from .pairs import loop_pairs, match_pairs, sequential_pairs
 from .preview import draw_preview
 from .scan import Scan, load_scan
-from .sfm import SfmError, SfmResult, drop_strays, require_sound, run_sfm
+from .sfm import SfmError, SfmResult, drop_strays, drop_wild_frames, require_sound, run_sfm
 from .validate import require_valid
 
 Progress = Callable[[str, float], None]
@@ -126,14 +128,19 @@ def run_pipeline(scan_dir: Path, out_dir: Path, map_id: Optional[str] = None, wo
                       scan.fov_h_deg, features, matches, work_dir / "colmap", threads=threads)
         sfm.save(work_dir / "sfm.npz")
         end("sfm")
-        require_sound(sfm)
         slow_times.write_text(json.dumps({k: timings[k] for k in ("features", "matching", "sfm")}))
         key_file.write_text(key)
-    # A frame placed metres from its neighbours on the strength of a few chance matches is taken out before
-    # anything is measured from it. (The cache holds the reconstruction as it came, so this runs either way.)
-    sfm, strays = drop_strays(sfm)
+    # Frames placed on too little evidence are taken out before anything is measured from them: first any that
+    # sit far from where their neighbours in time say they should, then those that see too little of the model
+    # and the couple of seconds either side of a place the model is not tied together across. (The cache holds
+    # the reconstruction as it came, so this runs either way.)
+    before = sfm.registered.copy()
+    sfm = drop_wild_frames(sfm)
+    sfm, _ = drop_strays(sfm)
+    strays = [int(i) for i in np.flatnonzero(before & ~sfm.registered)]
     if strays:
-        print(f"left out {len(strays)} badly placed frame(s): {strays[:10]}")
+        print(f"left out {len(strays)} badly placed frame(s): {strays[:12]}{' ...' if len(strays) > 12 else ''}")
+    require_sound(sfm)
     registered = int(sfm.registered.sum())
     if registered < MIN_REGISTERED_SHARE * len(scan.frames):
         raise SfmError(f"only {registered} of {len(scan.frames)} frames could be placed; the scan does not hang together")
@@ -157,7 +164,9 @@ def run_pipeline(scan_dir: Path, out_dir: Path, map_id: Optional[str] = None, wo
 
     begin("validate")
     map_id = map_id or f"m_{key[:6]}"
-    m = build_map(map_id, scan.name, plan, layout, lev, scan.phone_height_m, registered, len(db.xyz))
+    # With device tracking the camera height was measured, not asked for.
+    cam_height = float(np.median(lev.centres[lev.registered][:, 2])) if lev.scale_source == "device_tracking" else scan.phone_height_m
+    m = build_map(map_id, scan.name, plan, layout, lev, cam_height, registered, len(db.xyz))
     require_valid(m)
     end("validate")
 
@@ -173,6 +182,7 @@ def run_pipeline(scan_dir: Path, out_dir: Path, map_id: Optional[str] = None, wo
         "map_id": map_id, "frames": len(scan.frames), "registered": registered, "left_out": strays, "points": int(len(sfm.points)),
         "landmarks": int(len(db.xyz)), "focal_px": sfm.focal, "scale": lev.scale, "scale_source": lev.scale_source,
         "scale_confidence": lev.scale_confidence, "up_source": lev.up_source, "step_ratio": lev.step_ratio,
+        "capture_source": scan.source, "device_tracking": lev.tracking_note,
         "timings_s": timings, "total_s": round(sum(timings.values()), 2), "cached_sfm": cached,
     }
     (out_dir / "report.json").write_text(json.dumps(report, indent=1))

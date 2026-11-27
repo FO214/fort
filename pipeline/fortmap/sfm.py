@@ -9,11 +9,16 @@ placed, and every so often polish everything together (bundle adjustment).
 What comes out has no real-world scale, no idea which way is up, and an
 arbitrary origin. The next stage fixes all three.
 
-One failure is checked for here because nothing later can repair it. If a
-stretch of the walk is tied to the rest by only a few matches (the camera
-swung past a blank wall at arm's length, say), that stretch can be placed
-at the wrong size, and the camera then appears to leap about. A path whose
-steps suddenly become many times longer than usual is refused.
+Two failures are dealt with here because nothing later can repair them.
+Both come from frames tied to the rest by only a few matches (the camera
+swung past a blank wall at arm's length, say).
+
+* A single frame, or two or three, can be placed somewhere wild: metres
+  away from the frames before and after it. Such frames are dropped
+  (`drop_wild_frames`): the walk does not need them.
+* A whole stretch of the walk can be placed at the wrong size, and the
+  camera then appears to leap about over many frames. That cannot be
+  patched up, and the reconstruction is refused (`require_sound`).
 
 The result is copied into plain numpy arrays (`SfmResult`) so later stages,
 and their tests, do not depend on COLMAP at all.
@@ -101,6 +106,29 @@ CUT_TRIM_FRAMES = 7            # frames left out either side of such a place: a 
 def _without(result: SfmResult, stray: np.ndarray) -> SfmResult:
     keep = ~stray[result.obs_frame]
     return SfmResult(**{**{k: getattr(result, k) for k in result.__dataclass_fields__}, "registered": result.registered & ~stray,
+                        "obs_point": result.obs_point[keep], "obs_frame": result.obs_frame[keep],
+                        "obs_keypoint": result.obs_keypoint[keep]})
+
+
+def drop_wild_frames(result: SfmResult, window: int = 4, factor: float = 10.0) -> SfmResult:
+    """Un-place frames that sit far from where their neighbours in time say
+    they should be: further from the middle of the frames around them than
+    `factor` ordinary steps. What those frames saw is forgotten too."""
+    order = np.flatnonzero(result.registered)
+    if len(order) < 2 * window + 2:
+        return result
+    centres = result.centres[order]
+    usual = float(np.percentile(np.linalg.norm(np.diff(centres, axis=0), axis=1), 75))
+    wild = np.zeros(len(order), bool)
+    for k in range(len(order)):
+        near = np.r_[max(0, k - window):k, k + 1:min(len(order), k + window + 1)]
+        wild[k] = np.linalg.norm(centres[k] - np.median(centres[near], axis=0)) > factor * max(usual, 1e-12)
+    if not wild.any():
+        return result
+    registered = result.registered.copy()
+    registered[order[wild]] = False
+    keep = registered[result.obs_frame]
+    return SfmResult(**{**{k: getattr(result, k) for k in result.__dataclass_fields__}, "registered": registered,
                         "obs_point": result.obs_point[keep], "obs_frame": result.obs_frame[keep],
                         "obs_keypoint": result.obs_keypoint[keep]})
 
@@ -196,6 +224,13 @@ def _options(threads: int) -> pycolmap.IncrementalPipelineOptions:
     opts.multiple_models = True
     opts.max_num_models = 3
     opts.min_model_size = 10
+    # Stricter than COLMAP's defaults (15 and 30). A frame tied to the model
+    # by a handful of matches is better left out than placed badly: the
+    # frames built on top of it inherit its error, and a room placed a metre
+    # out is worse for a game than a room missing. Measured on the synthetic
+    # office: the whole camera path came out several times more accurate.
+    opts.min_num_matches = 30
+    opts.mapper.abs_pose_min_num_inliers = 50
     # Full bundle adjustment is the slow part on a CPU: run it less often and
     # cap its effort. The last pass at the end still runs to convergence.
     opts.ba_global_frames_ratio = 1.4

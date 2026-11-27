@@ -8,18 +8,24 @@ server's own rules.
 
 * Nodes sit on the skeleton of the walkable area (the line down the middle
   of each room and corridor), where there is the most room to either side.
-  The start and the middle of every door are always nodes, and so is a
-  point a step to either side of every door (see below).
+  The start is always a node, and so is a point a good step to either side
+  of every door.
+* No node is put in a doorway or any other pinch point. The server sends a
+  walker straight at its target once the walker is within 0.6 m of the node
+  the two share, wall or no wall. Round a node in open floor that is
+  harmless: whatever the node can see, so can anywhere near it. Round a
+  node in a doorway it is not: 0.6 m from the middle of a door is already
+  beside the door frame, and a target tucked just inside is hidden from
+  there. So routes go through a door on one edge joining the nodes either
+  side of it, which stand far enough back that their surroundings never
+  reach into the opening.
 * Edges join pairs of nodes whose straight line is free of walls and keeps a
   little distance from them. If that leaves the graph in pieces, extra
   nodes are laid along a walkable route between the pieces.
 * Then the graph is tried out: test walkers are steered across the map by
   the server's code (`walkers.py`). Wherever one walks into a wall or gets
   stuck, a node is added at the place it was trying to reach, and the trial
-  is repeated. The server sends a walker straight at its target once it is
-  close to the node they share, so a node in a tight spot such as a doorway
-  must not be the nearest node for somewhere round the corner; the nodes
-  beside each door and the trial runs are what guarantee that.
+  is repeated until a whole round passes.
 * Spawn points are spread evenly over the parts of the floor at least 0.6 m
   from any wall, about one per 5 square metres.
 * The start is where the scan began. The helicopter (extraction point) goes
@@ -48,9 +54,11 @@ NODE_CLEARANCE_M = 0.25        # nodes and routes keep at least this far from wa
 EDGE_CLEARANCE_M = 0.15        # every point of an edge is at least this far from walls
 NODE_SPACING_M = 1.2
 EDGE_MAX_M = 4.5
-DOOR_STEP_M = 0.6              # nodes are placed this far to either side of a door
-TRIAL_WALKERS = 150
-TRIAL_ROUNDS = 8
+DOOR_STEP_M = 0.85             # nodes stand this far to either side of a door's line: 0.6 m clear of the wall
+PINCH_CLEARANCE_M = 0.55       # a skeleton point tighter than this, with much more room close by, is a pinch
+PINCH_RATIO = 0.7
+TRIAL_WALKERS = 400
+TRIAL_ROUNDS = 10
 SPAWN_CLEARANCE_M = 0.6
 SPAWN_AREA_M2 = 5.0
 HELICOPTER_RADIUS_M = 2.5
@@ -126,7 +134,6 @@ class _Builder:
             mid = np.array([0.5 * (d[0] + d[2]), 0.5 * (d[1] + d[3])])
             along = np.array([d[2] - d[0], d[3] - d[1]])
             normal = np.array([-along[1], along[0]]) / max(float(np.linalg.norm(along)), 1e-9)
-            wanted.append((float(mid[0]), float(mid[1])))
             for side in (1.0, -1.0):
                 p = mid + side * DOOR_STEP_M * normal
                 if self.nav.clear((float(mid[0]), float(mid[1])), (float(p[0]), float(p[1]))):
@@ -140,7 +147,10 @@ class _Builder:
 
     def _pick_nodes(self, spacing: float) -> list[Point]:
         nodes = self._seed_nodes()
-        skeleton = skeletonize(self.navigable)
+        clearance = self.plan.clearance
+        room_nearby = ndimage.maximum_filter(clearance, size=int(round(1.6 / self.plan.cell_m)) | 1)
+        pinch = (clearance < PINCH_CLEARANCE_M) & (clearance < PINCH_RATIO * room_nearby)
+        skeleton = skeletonize(self.navigable) & ~pinch
         rows, cols = np.nonzero(skeleton)
         order = np.argsort(-self.plan.clearance[rows, cols], kind="stable")
         for i in order:

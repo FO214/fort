@@ -103,6 +103,17 @@ def camera_rotation(heading_deg: float, pitch_deg: float = 0.0, roll_deg: float 
     return np.column_stack([right, down, fwd])
 
 
+ROOM_CAMERA_HEIGHT = 1.4
+
+
+def room_camera_centres() -> np.ndarray:
+    """True camera positions of `room_model`, in metres, z up: an L-shaped
+    walk, there and back, so that the positions span a plane."""
+    out = np.concatenate([np.linspace([1.0, 1.0], [5.0, 1.0], 20), np.linspace([5.0, 1.2], [5.0, 3.0], 12)])
+    xy = np.concatenate([out, out[::-1] + 0.15])
+    return np.column_stack([xy, ROOM_CAMERA_HEIGHT + 0.02 * np.sin(np.arange(len(xy)))])
+
+
 def room_model(seed: int = 0, scale: float = 0.37, tilt_deg: float = 25.0, floor_points: bool = True,
                upside_down: bool = False, with_gravity: bool = True, turn_deg: float = 17.0,
                step_m: float = 0.7, wall_from_m: float = 0.0) -> tuple[SfmResult, Scan, float]:
@@ -110,12 +121,10 @@ def room_model(seed: int = 0, scale: float = 0.37, tilt_deg: float = 25.0, floor
     `scale`, tilted, turned and moved, as an arbitrary SfM frame would be.
     Returns the model, the matching scan record and the true camera height."""
     rng = np.random.default_rng(seed)
-    height = 1.4
-    # An L-shaped walk, there and back, so the camera positions span a plane.
-    out = np.concatenate([np.linspace([1.0, 1.0], [5.0, 1.0], 20), np.linspace([5.0, 1.2], [5.0, 3.0], 12)])
-    xy = np.concatenate([out, out[::-1] + 0.15])
+    height = ROOM_CAMERA_HEIGHT
+    centres = room_camera_centres()
+    xy = centres[:, :2]
     n = len(xy)
-    centres = np.column_stack([xy, height + 0.02 * np.sin(np.arange(n))])
     headings = np.concatenate([np.full(20, 90.0), np.full(12, 0.0), np.full(12, 180.0), np.full(20, 270.0)]) + rng.uniform(-25, 25, n)
     R = np.stack([camera_rotation(h, rng.uniform(-8, 2), (180.0 if upside_down else 0.0) + rng.uniform(-3, 3)) for h in headings])
     gravity = np.einsum("nji,j->ni", R, np.array([0.0, 0.0, -1.0]))
@@ -152,8 +161,8 @@ def room_model(seed: int = 0, scale: float = 0.37, tilt_deg: float = 25.0, floor
 def thick_wall_map() -> dict:
     """A hand-written, valid map: two 4 x 3 m rooms joined by a doorway
     through a wall 0.4 m thick. The walls are one closed loop round the
-    walkable area. Route nodes: one in each room, one in the doorway and one
-    a step to either side of it."""
+    walkable area. Route nodes: one in each room and one a good step to
+    either side of the doorway (none in it)."""
     loop = [(0, 0), (4, 0), (4, 1.05), (4.4, 1.05), (4.4, 0), (8.4, 0), (8.4, 3), (4.4, 3), (4.4, 1.95), (4, 1.95), (4, 3), (0, 3)]
     walls = [[*a, *b] for a, b in zip(loop, loop[1:] + loop[:1])]
     return {
@@ -161,8 +170,8 @@ def thick_wall_map() -> dict:
         "start": [1.0, 1.5],
         "helicopter": {"x": 7.0, "y": 1.5, "radius_m": 2.5, "qr": "LOONIE:HELI"},
         "outline": [list(p) for p in loop], "walls": walls, "doors": [[4.2, 1.05, 4.2, 1.95]], "labels": [],
-        "graph": {"nodes": {"w": [2.0, 1.5], "wd": [3.4, 1.5], "d": [4.2, 1.5], "ed": [5.0, 1.5], "e": [6.4, 1.5]},
-                  "edges": [["w", "wd"], ["wd", "d"], ["d", "ed"], ["ed", "e"]]},
+        "graph": {"nodes": {"w": [2.0, 1.5], "wd": [3.3, 1.5], "ed": [5.1, 1.5], "e": [6.4, 1.5]},
+                  "edges": [["w", "wd"], ["wd", "ed"], ["ed", "e"]]},
         "spawn": {"mode": "points", "min_m": 6, "max_m": 14, "hidden": True},
         "spawn_points": [[6.5, 1.5], [2.0, 1.5], [7.4, 2.2], [1.0, 0.8]],
         "loc": {"db": "loc.npz", "scale": 1.0, "cam_height_m": 1.35},

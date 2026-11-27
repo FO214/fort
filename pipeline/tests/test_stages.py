@@ -13,7 +13,7 @@ from fortmap.level import dominant_angle, find_floor, level
 from fortmap.mapfile import build_map
 from fortmap.navgraph import MAX_NODES, build_layout
 from fortmap.server_rules import MapData, segments_cross
-from fortmap.sfm import path_breaks
+from fortmap.sfm import SfmError, drop_wild_frames, path_breaks, require_sound
 from fortmap.validate import MapInvalid, require_valid, validate_map
 from fortmap.walkers import walk
 
@@ -119,9 +119,27 @@ def test_dominant_angle(angle: float) -> None:
 def test_path_breaks_spots_a_reconstruction_that_came_apart() -> None:
     sfm, _, _ = synthetic.room_model()
     assert path_breaks(sfm) == []
+    require_sound(sfm)
     broken = copy.deepcopy(sfm)
     broken.centres[30:40] *= 12.0                                        # a stretch placed at the wrong size
     assert len(path_breaks(broken)) >= 8
+    with pytest.raises(SfmError, match="came apart"):
+        require_sound(broken)
+
+
+def test_a_few_wildly_placed_frames_are_dropped() -> None:
+    sfm, _, _ = synthetic.room_model()
+    assert drop_wild_frames(sfm) is sfm                                  # nothing wild: nothing changes
+    spiked = copy.deepcopy(sfm)
+    spiked.centres[20] += [3.0, -2.0, 1.0]                               # one frame flung away
+    spiked.centres[41:43] += [0.0, 4.0, 0.0]                             # and two together
+    spiked.obs_frame[:300] = np.tile([20, 41, 0], 100)                   # some of what they "saw"
+    cleaned = drop_wild_frames(spiked)
+    assert np.flatnonzero(~cleaned.registered).tolist() == [20, 41, 42]
+    assert not np.isin(cleaned.obs_frame, [20, 41, 42]).any()
+    assert len(cleaned.obs_frame) == len(cleaned.obs_point) == len(cleaned.obs_keypoint) == len(spiked.obs_frame) - 200
+    assert path_breaks(cleaned) == []
+    require_sound(cleaned)
 
 
 # ------------------------------------------------- floor plan, graph, map
@@ -164,7 +182,13 @@ def test_graph_spawns_start_and_helicopter(two_rooms) -> None:
     scene, plan, layout, _ = two_rooms
     assert 4 <= len(layout.nodes) <= MAX_NODES
     assert layout.start == pytest.approx(tuple(scene.lev.centres[0, :2]), abs=1e-3)
-    assert any(math.dist(p, (4.0, 1.5)) < 0.25 for p in layout.nodes.values())       # a node in the doorway
+    # No node in the doorway itself, one a good step to either side of it,
+    # and an edge straight through joining those two.
+    assert not any(math.dist(p, (4.0, 1.5)) < 0.5 for p in layout.nodes.values())
+    west = [k for k, p in layout.nodes.items() if math.dist(p, (3.15, 1.5)) < 0.25]
+    east = [k for k, p in layout.nodes.items() if math.dist(p, (4.85, 1.5)) < 0.25]
+    assert len(west) == 1 and len(east) == 1
+    assert (west[0], east[0]) in layout.edges or (east[0], west[0]) in layout.edges
     # The helicopter is in the far room, as far from the start as it gets.
     assert layout.helicopter[0] > 6.0
     assert 3 <= len(layout.spawn_points) <= 6                                          # about one per 5 m2
@@ -221,7 +245,7 @@ def test_validation_refuses_broken_maps() -> None:
     assert "touches a wall" in problems(grazing)
 
     cut = copy.deepcopy(m)
-    cut["graph"]["edges"].remove(["d", "ed"])
+    cut["graph"]["edges"].remove(["wd", "ed"])
     assert "not connected" in problems(cut)
 
     assert "start is not in walkable space" in problems(changed(m, start=[-3.0, 1.0]))

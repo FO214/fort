@@ -10,9 +10,20 @@ A scan arrives in one of two layouts (docs/protocols.md, section 2):
 * Frames: a `frames/` folder of JPEGs plus `frames.json` giving each frame's
   time, gravity and step count. This is what the tests use.
 
-Either way the result is the same: a list of frames at a working resolution
-(long side at most `max_side`), each with its time, gravity vector and step
-count where known, no more than `max_frames` of them.
+* A capture: a single `capture.zip` exported from a LiDAR scanning app.
+  `importers.py` unpacks it into the frames layout, with the camera position
+  the app tracked for each frame.
+
+Whichever it is the result is the same: a list of frames at a working
+resolution (long side at most `max_side`), each with its time and, where
+known, its gravity vector, step count and tracked position, no more than
+`max_frames` of them.
+
+In the frames layout a frame may carry `"pos": [x, y, z]`: where the camera
+was, in metres, in the capturing device's own tracking frame; `frames.json`
+may then say which way is up in that frame (`"up"`, default `[0, 1, 0]`)
+and where the capture came from (`"source"`). The level stage uses these
+for the map's scale and level.
 """
 from __future__ import annotations
 
@@ -26,12 +37,14 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from .errors import ScanError
+from .importers import evenly_spaced, import_capture
+
+__all__ = ["Frame", "Scan", "ScanError", "load_scan"]
+
 DEFAULT_PHONE_HEIGHT_M = 1.35
 DECODE_OVERSAMPLE = 4          # decoded frames per kept frame, to choose the sharpest from
-
-
-class ScanError(Exception):
-    """The upload cannot be used: files missing, unreadable or too few frames."""
+CAPTURE_NAME = "capture.zip"
 
 
 @dataclass
@@ -40,6 +53,7 @@ class Frame:
     t: float                                     # seconds from the start of the scan
     g: Optional[tuple[float, float, float]]      # gravity in the camera frame, unit vector
     steps: Optional[int]                         # running step count
+    pos: Optional[tuple[float, float, float]] = None    # camera position tracked by the device, metres
 
 
 @dataclass
@@ -51,12 +65,21 @@ class Scan:
     width: int
     height: int
     frames: list[Frame] = field(default_factory=list)
+    up: tuple[float, float, float] = (0.0, 1.0, 0.0)    # "up" in the frame the positions are in
+    source: Optional[str] = None                        # where a capture with positions came from
 
     def gravity(self) -> Optional[np.ndarray]:
         """Gravity vectors for every frame, or None if any frame lacks one."""
         if not self.frames or any(f.g is None for f in self.frames):
             return None
         return np.array([f.g for f in self.frames], dtype=np.float64)
+
+    def positions(self) -> Optional[np.ndarray]:
+        """Tracked camera positions, one row per frame with NaN where a
+        frame has none; None if no frame has one."""
+        if not any(f.pos is not None for f in self.frames):
+            return None
+        return np.array([f.pos if f.pos is not None else (np.nan,) * 3 for f in self.frames], dtype=np.float64)
 
 
 def _unit(v: object) -> Optional[tuple[float, float, float]]:
@@ -87,17 +110,17 @@ def _sharpness(img: np.ndarray) -> float:
     return float(cv2.Laplacian(small, cv2.CV_64F).var())
 
 
-def _thin(items: list, limit: int) -> list:
-    """At most `limit` items, evenly spread, keeping the first and the last."""
-    if len(items) <= limit:
-        return items
-    keep = np.unique(np.round(np.linspace(0, len(items) - 1, limit)).astype(int))
-    return [items[i] for i in keep]
+def _position(v: object) -> Optional[tuple[float, float, float]]:
+    try:
+        a = np.asarray(v, dtype=np.float64).reshape(3)
+    except (TypeError, ValueError):
+        return None
+    return (float(a[0]), float(a[1]), float(a[2])) if np.isfinite(a).all() else None
 
 
 def _load_frames_layout(scan_dir: Path, images_dir: Path, max_frames: int, max_side: int) -> tuple[list[Frame], Optional[float], int, int]:
     meta = json.loads((scan_dir / "frames.json").read_text())
-    entries = _thin(list(meta.get("frames", [])), max_frames)
+    entries = evenly_spaced(list(meta.get("frames", [])), max_frames)
     frames: list[Frame] = []
     width = height = 0
     for i, e in enumerate(entries):
@@ -115,7 +138,7 @@ def _load_frames_layout(scan_dir: Path, images_dir: Path, max_frames: int, max_s
             width, height = _write_working_image(img, dest, max_side)
         steps = e.get("steps")
         frames.append(Frame(dest, float(e.get("t", i / float(meta.get("fps", 3)))), _unit(e.get("g")),
-                            int(steps) if steps is not None else None))
+                            int(steps) if steps is not None else None, _position(e.get("pos"))))
     fov = meta.get("fov_h_deg")
     return frames, float(fov) if fov else None, width, height
 
@@ -169,7 +192,7 @@ def _load_clips_layout(scan_dir: Path, meta: dict, work_dir: Path, images_dir: P
             picked.append((decoded[best], offset + t_clip, g, steps))
         duration = clip.get("duration_s")
         offset += float(duration) if duration else len(decoded) / decode_rate
-    picked = _thin(picked, max_frames)
+    picked = evenly_spaced(picked, max_frames)
     frames: list[Frame] = []
     width = height = 0
     for i, (src, t, g, steps) in enumerate(picked):
@@ -193,12 +216,17 @@ def load_scan(scan_dir: Path, work_dir: Path, max_frames: int = 340, max_side: i
     meta: dict = {}
     if (scan_dir / "scan.json").is_file():
         meta = json.loads((scan_dir / "scan.json").read_text())
+    layout: dict = {}                      # frames.json, when the scan is (or has been turned into) frames
     if meta.get("clips"):
         frames, fov, width, height = _load_clips_layout(scan_dir, meta, work_dir, images_dir, fps, max_frames, max_side)
-    elif (scan_dir / "frames.json").is_file():
-        frames, fov, width, height = _load_frames_layout(scan_dir, images_dir, max_frames, max_side)
     else:
-        raise ScanError("the scan has neither clips listed in scan.json nor a frames.json")
+        frames_dir = scan_dir
+        if not (scan_dir / "frames.json").is_file():
+            if not (scan_dir / CAPTURE_NAME).is_file():
+                raise ScanError(f"the scan has neither clips listed in scan.json nor a frames.json nor a {CAPTURE_NAME}")
+            frames_dir = import_capture(scan_dir / CAPTURE_NAME, work_dir, max_frames, max_side, fps)
+        frames, fov, width, height = _load_frames_layout(frames_dir, images_dir, max_frames, max_side)
+        layout = json.loads((frames_dir / "frames.json").read_text())
     if len(frames) < 10:
         raise ScanError(f"only {len(frames)} usable frames; a scan needs at least 10")
     height_m = meta.get("phone_height_m")
@@ -210,4 +238,6 @@ def load_scan(scan_dir: Path, work_dir: Path, max_frames: int = 340, max_side: i
         fov_h_deg=fov,
         width=width, height=height,
         frames=frames,
+        up=_unit(layout.get("up")) or (0.0, 1.0, 0.0),
+        source=str(layout["source"]) if layout.get("source") else None,
     )

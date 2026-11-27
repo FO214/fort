@@ -22,6 +22,15 @@ How each unknown is settled:
   by the camera's height above the floor in model units is the scale. The
   step count (about 0.7 m a step) gives an independent check.
 
+A capture from a LiDAR scanning app does better. It says where the camera
+was for every frame, in metres, in a frame that knows which way is up. The
+model's camera positions are fitted to those (rotation, one scale, shift;
+robustly, so a few bad positions or a jump in the tracking do no harm), and
+the fit gives the scale and "up" directly. The phone height is then not
+used at all. The fit is checked before it is trusted: it must leave only
+small residuals, and its "up" must agree with the plane the cameras moved
+in. If not, the map is built the ordinary way and the reason is recorded.
+
 Every transform here is a rotation, a uniform scale and a shift: the model
 is never mirrored.
 """
@@ -40,6 +49,14 @@ from .sfm import SfmResult
 STEP_LENGTH_M = 0.7
 BAND_M = (0.3, 1.9)            # heights that count as "wall" when looking for directions
 
+# When the device's own tracking may set the scale and level.
+TRACKED_SHARE = 0.8            # of the placed frames must carry a position
+TRACKED_FRAMES = 20
+TRACKED_SPAN_M = 2.0           # the positions must cover at least this much ground
+TRACKING_INLIER_M = 0.1        # a position this close to the fit agrees with it
+TRACKING_RESIDUAL_M = 0.15     # median misfit above this: the tracking is not believed
+TRACKING_UP_DEG = 20.0         # device "up" this far from the camera path's: not believed
+
 
 class LevelError(Exception):
     """The model could not be levelled or scaled."""
@@ -54,12 +71,13 @@ class Levelled:
     points: np.ndarray            # (m, 3)
     scale: float                  # metres per model unit
     transform: np.ndarray         # (4, 4): map = transform @ [model, 1]
-    scale_source: str             # "phone_height", "steps" or "lowest_points"
+    scale_source: str             # "device_tracking", "phone_height", "steps" or "lowest_points"
     scale_confidence: float       # 0 (a guess) to 1
     up_source: str
     floor_strength: float         # how far the floor layer stands out; 0 if none
     step_ratio: Optional[float]   # path length in the map / path length from steps
     path_m: float                 # length of the camera path
+    tracking_note: str = ""       # device tracking: how it was used, or why not; empty if the scan had none
 
     def save(self, path: Path) -> None:
         data = {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -69,11 +87,12 @@ class Levelled:
     @classmethod
     def load(cls, path: Path) -> "Levelled":
         with np.load(path) as z:
-            data = {k: z[k] for k in cls.__dataclass_fields__}
+            data = {k: z[k] for k in cls.__dataclass_fields__ if k in z}
         for k in ("scale", "scale_confidence", "floor_strength", "path_m"):
             data[k] = float(data[k])
-        for k in ("scale_source", "up_source"):
-            data[k] = str(data[k])
+        for k in ("scale_source", "up_source", "tracking_note"):
+            if k in data:
+                data[k] = str(data[k])
         ratio = float(data["step_ratio"])
         data["step_ratio"] = None if np.isnan(ratio) else ratio
         return cls(**data)
@@ -103,6 +122,100 @@ def estimate_up(sfm: SfmResult, gravity: Optional[np.ndarray]) -> tuple[np.ndarr
         up = normal * np.sign(normal @ up)
         source += "+camera_plane"
     return up, source
+
+
+def fit_similarity(src: np.ndarray, dst: np.ndarray) -> Optional[tuple[float, np.ndarray, np.ndarray]]:
+    """Least-squares scale s, rotation R and shift t with dst = s R src + t
+    (Umeyama's method). The rotation is proper: no mirroring. None if the
+    points are too few or too bunched to define it."""
+    if len(src) < 3:
+        return None
+    mu_s, mu_d = src.mean(axis=0), dst.mean(axis=0)
+    a, b = src - mu_s, dst - mu_d
+    var = float((a ** 2).sum() / len(src))
+    if var < 1e-18:
+        return None
+    u, sing, vt = np.linalg.svd(b.T @ a / len(src))
+    if sing[1] < 1e-9 * sing[0]:
+        return None                                       # all in a line: the rotation about it is free
+    d = np.diag([1.0, 1.0, float(np.sign(np.linalg.det(u @ vt)))])
+    R = u @ d @ vt
+    s = float(np.trace(np.diag(sing) @ d) / var)
+    if not np.isfinite(s) or s <= 0:
+        return None
+    return s, R, mu_d - s * R @ mu_s
+
+
+@dataclass
+class TrackingFit:
+    """The device's tracked positions = scale * R @ model position + t."""
+    scale: float
+    R: np.ndarray
+    residual_m: float             # median distance between tracked and fitted positions
+    agreeing: int                 # frames within TRACKING_INLIER_M of the fit
+    frames: int                   # frames that had a position
+
+
+def fit_tracking(centres: np.ndarray, positions: np.ndarray, seed: int = 0) -> Optional[TrackingFit]:
+    """Fit the model's camera centres to the positions a device tracked,
+    ignoring positions that do not fit (a few wild ones, or everything after
+    a jump in the tracking): random triples propose a fit, the one most
+    positions agree with wins, and it is refined on those that agree."""
+    n = len(centres)
+    rng = np.random.default_rng(seed)
+    best: Optional[np.ndarray] = None
+    for _ in range(300):
+        pick = rng.choice(n, 3, replace=False)
+        fit = fit_similarity(centres[pick], positions[pick])
+        if fit is None:
+            continue
+        s, R, t = fit
+        agree = np.linalg.norm(s * centres @ R.T + t - positions, axis=1) < TRACKING_INLIER_M
+        if best is None or agree.sum() > best.sum():
+            best = agree
+    if best is None or best.sum() < 3:
+        return None
+    fit = fit_similarity(centres[best], positions[best])
+    for _ in range(3):                                    # refine on whoever agrees now
+        if fit is None:
+            return None
+        s, R, t = fit
+        residual = np.linalg.norm(s * centres @ R.T + t - positions, axis=1)
+        agree = residual < TRACKING_INLIER_M
+        if agree.sum() < 3:
+            return None
+        fit = fit_similarity(centres[agree], positions[agree])
+    if fit is None:
+        return None
+    s, R, t = fit
+    residual = np.linalg.norm(s * centres @ R.T + t - positions, axis=1)
+    return TrackingFit(s, R, float(np.median(residual)), int((residual < TRACKING_INLIER_M).sum()), n)
+
+
+def use_tracking(sfm: SfmResult, scan: Scan, path_up: np.ndarray) -> tuple[Optional[TrackingFit], str]:
+    """Decide whether the scan's tracked positions may set scale and level.
+    Returns the fit if so, and a note saying what happened either way (empty
+    if the scan carries no positions at all)."""
+    positions = scan.positions()
+    if positions is None:
+        return None, ""
+    reg = sfm.registered
+    have = reg & np.isfinite(positions).all(axis=1)
+    if have.sum() < TRACKED_FRAMES or have.sum() < TRACKED_SHARE * reg.sum():
+        return None, f"not used: only {int(have.sum())} of {int(reg.sum())} placed frames carry a position"
+    span = float(np.linalg.norm(np.ptp(positions[have], axis=0)))
+    if span < TRACKED_SPAN_M:
+        return None, f"not used: the tracked positions span only {span:.1f} m"
+    fit = fit_tracking(sfm.centres[have], positions[have])
+    if fit is None:
+        return None, "not used: the tracked positions do not fit the camera path at all"
+    if fit.residual_m > TRACKING_RESIDUAL_M:
+        return None, (f"not used: the tracked positions fit the camera path poorly "
+                      f"(median {fit.residual_m:.2f} m off, {fit.agreeing} of {fit.frames} frames agree)")
+    tilt = math.degrees(math.acos(min(1.0, max(-1.0, float((fit.R.T @ np.asarray(scan.up)) @ path_up)))))
+    if tilt > TRACKING_UP_DEG:
+        return None, f"not used: the device's up is {tilt:.0f} degrees from the camera path's"
+    return fit, f"used: {fit.agreeing} of {fit.frames} frames agree, median {fit.residual_m:.3f} m off"
 
 
 def find_floor(depth_below: np.ndarray) -> tuple[Optional[float], float]:
@@ -167,6 +280,9 @@ def level(sfm: SfmResult, scan: Scan) -> Levelled:
     """Move the reconstruction into the map frame."""
     reg = sfm.registered
     up, up_source = estimate_up(sfm, scan.gravity())
+    tracking, tracking_note = use_tracking(sfm, scan, up)
+    if tracking is not None:
+        up, up_source = _unit(tracking.R.T @ np.asarray(scan.up)), "device_tracking"
     cam_h = sfm.centres[reg] @ up
     cam_level = float(np.median(cam_h))
     tracks = sfm.track_lengths()
@@ -185,7 +301,16 @@ def level(sfm: SfmResult, scan: Scan) -> Levelled:
 
     floor_depth, strength = find_floor(depth)
     steps_scale = steps_m / path_model if steps_m is not None and path_model > 0 else None
-    if floor_depth is not None:
+    if tracking is not None:
+        # The device measured the walk in metres: that is the scale. The
+        # floor is still where the points stop; the phone height is not used
+        # unless no floor can be found at all.
+        scale = tracking.scale
+        source = "device_tracking"
+        confidence = (0.95 - 0.4 * tracking.residual_m / TRACKING_RESIDUAL_M) * (0.7 + 0.3 * tracking.agreeing / tracking.frames)
+        if floor_depth is None:
+            floor_depth = scan.phone_height_m / scale
+    elif floor_depth is not None:
         scale = scan.phone_height_m / floor_depth
         source = "phone_height"
         confidence = 0.45 + 0.35 * min(1.0, strength / 4.0)
@@ -201,7 +326,7 @@ def level(sfm: SfmResult, scan: Scan) -> Levelled:
         scale = scan.phone_height_m / floor_depth
         source = "lowest_points"
         confidence = 0.2
-    if source != "steps" and steps_scale is not None:
+    if source not in ("steps", "device_tracking") and steps_scale is not None:
         off = abs(math.log(scale / steps_scale))
         if off < math.log(1.15):
             confidence += 0.15
@@ -216,7 +341,7 @@ def level(sfm: SfmResult, scan: Scan) -> Levelled:
     if source == "steps":
         floor_depth = scan.phone_height_m / scale
     step_ratio = scale / steps_scale if steps_scale is not None else None
-    if not scan.phone_height_given and source != "steps":
+    if not scan.phone_height_given and source not in ("steps", "device_tracking"):
         confidence *= 0.7
     confidence = float(min(0.95, max(0.05, confidence)))
 
@@ -267,5 +392,5 @@ def level(sfm: SfmResult, scan: Scan) -> Levelled:
         registered=reg.copy(), R_wc=np.einsum("ij,njk->nik", R_total, sfm.R_wc), centres=centres, points=points,
         scale=float(scale), transform=transform, scale_source=source, scale_confidence=confidence,
         up_source=up_source, floor_strength=float(strength), step_ratio=step_ratio,
-        path_m=float(scale * path_model),
+        path_m=float(scale * path_model), tracking_note=tracking_note,
     )
