@@ -100,11 +100,6 @@ def _options(threads: int) -> pycolmap.IncrementalPipelineOptions:
     opts.multiple_models = True
     opts.max_num_models = 3
     opts.min_model_size = 10
-    # Stricter than COLMAP's defaults (15 and 30). A frame tied to the model
-    # by a handful of matches is better left out than placed badly: frames
-    # built on top of it inherit its error.
-    opts.min_num_matches = 30
-    opts.mapper.abs_pose_min_num_inliers = 50
     # Full bundle adjustment is the slow part on a CPU: run it less often and
     # cap its effort. The last pass at the end still runs to convergence.
     opts.ba_global_frames_ratio = 1.4

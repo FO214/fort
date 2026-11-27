@@ -21,7 +21,8 @@ edges that are nearly along an axis are snapped exactly onto it.
 
 Doors are gaps in a wall: places where a wall stops and the same line
 continues as wall again less than about 1.3 m further on, with open space on
-both sides of the gap.
+both sides of the gap. The gap between a table and a wall is not a door, so
+small free-standing blobs (furniture) are left out of the search.
 """
 from __future__ import annotations
 
@@ -241,13 +242,36 @@ def _orient(polygons: list[np.ndarray], walls: list[Wall]) -> list[np.ndarray]:
     return out
 
 
-def find_doors(polygons: list[np.ndarray], walls: list[Wall]) -> list[Wall]:
+def _is_furniture(poly: np.ndarray) -> bool:
+    """A small, chunky island in the walkable area: a table or a pillar, as
+    opposed to a stretch of wall (long, or thin)."""
+    extent = np.sort(np.ptp(poly, axis=0))
+    return polygon_area(poly) < 0 and extent[0] > 0.45 and extent[1] < 2.5
+
+
+def find_doors(polygons: list[np.ndarray]) -> list[Wall]:
     """Gaps in walls. At every corner that sticks out into walkable space,
     carry on in the direction each wall face was going: if that line meets
     wall again within a door's width, and there is open floor on both sides
-    of the gap, it is a door."""
+    of the gap, it is a door. `polygons` must be oriented with walkable
+    space on the left, so that islands run clockwise."""
+    walls = polygons_to_walls(polygons)
+    wall_array = np.asarray(walls)
+    owner = np.array([i for i, poly in enumerate(polygons)
+                      for a, b in zip(poly, np.roll(poly, -1, axis=0)) if np.linalg.norm(b - a) > 1e-6])
+    furniture = [_is_furniture(poly) for poly in polygons]
+
+    def struck(point: np.ndarray) -> int:
+        """Which loop owns the wall at `point`."""
+        a = wall_array[:, :2]
+        ab = wall_array[:, 2:] - a
+        t = np.clip(((point - a) * ab).sum(axis=1) / np.maximum((ab ** 2).sum(axis=1), 1e-12), 0.0, 1.0)
+        return int(owner[np.argmin(np.linalg.norm(a + t[:, None] * ab - point, axis=1))])
+
     candidates: list[tuple[np.ndarray, np.ndarray]] = []
-    for poly in polygons:
+    for index, poly in enumerate(polygons):
+        if furniture[index]:
+            continue
         n = len(poly)
         for i in range(n):
             prev, here, nxt = poly[(i - 1) % n], poly[i], poly[(i + 1) % n]
@@ -269,7 +293,7 @@ def find_doors(polygons: list[np.ndarray], walls: list[Wall]) -> list[Wall]:
                 # wider than the gap; otherwise this is a corridor, not a door.
                 widths = [ray_hit_distance(mid + s * 0.6 * normal, d, walls) + ray_hit_distance(mid + s * 0.6 * normal, -d, walls)
                           for s in (1.0, -1.0)]
-                if min(widths) >= reach + 0.3:
+                if min(widths) >= reach + 0.3 and not furniture[struck(end)]:
                     candidates.append((here, end))
     # The two faces of one wall each produce a candidate for the same door.
     doors: list[Wall] = []
@@ -357,5 +381,5 @@ def build_floorplan(lev: Levelled, sfm: SfmResult) -> FloorPlan:
     plan.area_m2 = float(sum(polygon_area(p) for p in polygons))
     outer = max(polygons, key=lambda p: abs(polygon_area(p)))
     plan.outline = [(float(x), float(y)) for x, y in outer]
-    plan.doors = find_doors(polygons, walls)
+    plan.doors = find_doors(polygons)
     return plan

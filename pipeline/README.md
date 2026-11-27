@@ -90,8 +90,9 @@ buildings with three.js in headless Chromium and writes, for each, a scan
 and the ground truth:
 
 * `house`: about 12 x 9 m, five rooms off a hallway.
-* `office`: about 18 x 10 m, eight rooms round a ring corridor, so the walk
-  comes back to where it started.
+* `office`: about 18 x 10 m, six rooms on a ring corridor (two long offices
+  above, two below, two in the core), so the walk comes back to where it
+  started.
 
 ```bash
 # Everything, into pipeline/data/ (git-ignored). About three minutes.
@@ -100,7 +101,7 @@ and the ground truth:
 ./synth/make_data.sh
 ```
 
-Per building it writes `scan/` (frames layout: about 280 frames at 3 a
+Per building it writes `scan/` (frames layout: 300 to 330 frames at 3 a
 second, 960 x 540, 68 degree field of view, with gravity and step counts),
 `truth.json` (every camera pose, the walls, doors, outline and furniture),
 `queries/` (80 held-out frames at other positions, heights and headings),

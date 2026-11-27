@@ -119,7 +119,7 @@ async function makeBuilding(page, spec, outRoot) {
   const dir = path.join(outRoot, spec.name);
   fs.mkdirSync(dir, { recursive: true });
   await page.evaluate((desc) => window.buildScene(desc), b);
-  const walkOpts = { seed: spec.seed, turn_rate_deg: 70, sweep_deg: 25, sweep_period: 6, pitch_deg: -4 };
+  const walkOpts = { seed: spec.seed, turn_rate_deg: 55, sweep_deg: 22, sweep_period: 7, pitch_deg: -4 };
 
   // The scan walk, sampled at the video rate; every fourth pose is a scan frame.
   const dense = P.walkPoses(b, P.scanWaypoints(b), { ...walkOpts, rate: VIDEO_FPS, speed: spec.speed, height: PHONE_HEIGHT });

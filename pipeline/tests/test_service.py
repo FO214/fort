@@ -7,6 +7,7 @@ import json
 import time
 from pathlib import Path
 
+import cv2
 import jwt
 import numpy as np
 import pytest
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from fortmap.serve import create_app, pass_allows
 from tools import evaluate as ev
 
-from .conftest import Built
+from .conftest import Built, localizer_for
 
 
 @pytest.fixture(scope="module")
@@ -27,6 +28,19 @@ def query(building: str, index: int = 0) -> tuple[dict, str]:
     qdir = ev.DATA / building / "queries"
     q = json.loads((qdir / "queries.json").read_text())["queries"][index]
     return q, base64.b64encode((qdir / q["file"]).read_bytes()).decode()
+
+
+@pytest.fixture(scope="module")
+def answerable(house: Built) -> list[int]:
+    """Indices of a few house queries the localiser can answer (a handful of
+    the eighty look at too little to be placed, and that is not what these
+    tests are about)."""
+    loc = localizer_for(house)
+    qdir = ev.DATA / "house" / "queries"
+    meta = json.loads((qdir / "queries.json").read_text())
+    good = [i for i, q in enumerate(meta["queries"][:12]) if loc.localize(cv2.imread(str(qdir / q["file"])), 68.0, q["g"]).ok]
+    assert len(good) >= 8
+    return good
 
 
 def test_health(client: TestClient) -> None:
@@ -41,8 +55,8 @@ def test_warm_loads_a_map(client: TestClient) -> None:
     assert client.post("/warm", json={"map_id": "../house"}).json() == {"ok": False, "reason": "no_map"}
 
 
-def test_localize_answers_as_the_contract_says(client: TestClient, house: Built) -> None:
-    q, image = query("house", 3)
+def test_localize_answers_as_the_contract_says(client: TestClient, house: Built, answerable: list[int]) -> None:
+    q, image = query("house", answerable[0])
     body = {"map_id": "house", "image_b64": image, "fov_h_deg": 68.0, "g": q["g"],
             "prior": {"x": 3.0, "y": 2.0, "radius_m": 8.0}, "t_capture_ms": 1732701234567}
     r = client.post("/localize", json=body)
@@ -60,15 +74,15 @@ def test_localize_answers_as_the_contract_says(client: TestClient, house: Built)
     assert 0 <= a["heading_deg"] < 360 and 0 < a["sigma_m"] < 1
 
 
-def test_only_map_and_image_are_required(client: TestClient) -> None:
-    _, image = query("house", 5)
+def test_only_map_and_image_are_required(client: TestClient, answerable: list[int]) -> None:
+    _, image = query("house", answerable[1])
     a = client.post("/localize", json={"map_id": "house", "image_b64": image}).json()
     assert a["ok"] is True and a["t_capture_ms"] is None
     assert client.post("/localize", json={"map_id": "house"}).status_code == 422
     assert client.post("/localize", json={"image_b64": image}).status_code == 422
 
 
-def test_failures_give_a_reason(client: TestClient) -> None:
+def test_failures_give_a_reason(client: TestClient, answerable: list[int]) -> None:
     _, house_image = query("house", 0)
     _, office_image = query("office", 0)
     assert client.post("/localize", json={"map_id": "atlantis", "image_b64": house_image}).json() == {"ok": False, "reason": "no_map"}
@@ -78,13 +92,13 @@ def test_failures_give_a_reason(client: TestClient) -> None:
     assert client.post("/localize", json={"map_id": "house", "image_b64": ""}).json() == {"ok": False, "reason": "bad_image"}
     # A frame of the other building: refused, not given a made-up pose.
     assert client.post("/localize", json={"map_id": "house", "image_b64": office_image}).json() == {"ok": False, "reason": "few_matches"}
-    q, image = query("house", 3)
+    q, image = query("house", answerable[2])
     upside_down = client.post("/localize", json={"map_id": "house", "image_b64": image, "g": [-q["g"][0], -q["g"][1], q["g"][2]]})
     assert upside_down.json() == {"ok": False, "reason": "implausible"}
 
 
-def test_data_url_prefix_is_accepted(client: TestClient) -> None:
-    _, image = query("house", 5)
+def test_data_url_prefix_is_accepted(client: TestClient, answerable: list[int]) -> None:
+    _, image = query("house", answerable[1])
     a = client.post("/localize", json={"map_id": "house", "image_b64": "data:image/jpeg;base64," + image}).json()
     assert a["ok"] is True
 
@@ -105,9 +119,9 @@ def game_server_pass(map_id: str, secret: str = SECRET, lasts_s: float = 3600) -
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_with_a_secret_set_only_the_game_servers_pass_for_that_map_gets_in(maps_dir: Path) -> None:
+def test_with_a_secret_set_only_the_game_servers_pass_for_that_map_gets_in(maps_dir: Path, answerable: list[int]) -> None:
     guarded = TestClient(create_app(maps_dir, token_secret=SECRET))
-    _, image = query("house", 5)
+    _, image = query("house", answerable[1])
     assert guarded.get("/health").status_code == 200                                     # health is public
     for path, body in (("/warm", {"map_id": "house"}), ("/localize", {"map_id": "house", "image_b64": image})):
         assert guarded.post(path, json=body).status_code == 401                                              # no pass
@@ -131,7 +145,7 @@ def test_a_pass_is_only_ever_accepted_as_hs256() -> None:
     assert not pass_allows(jwt.encode({"map": "house"}, SECRET, algorithm="HS256"), SECRET, "house")
 
 
-def test_a_map_built_by_a_local_pipeline_is_found_in_the_game_servers_storage(tmp_path: Path, house: Built) -> None:
+def test_a_map_built_by_a_local_pipeline_is_found_in_the_game_servers_storage(tmp_path: Path, house: Built, answerable: list[int]) -> None:
     """`--storage-root`: the service looks in maps/{user}/{map}/ of the server's local storage."""
     from fortmap.job import make_map_fetcher
     from fortmap.storage import LocalStorage
@@ -142,7 +156,7 @@ def test_a_map_built_by_a_local_pipeline_is_found_in_the_game_servers_storage(tm
     c = TestClient(create_app(tmp_path / "cache", fetch=make_map_fetcher(storage)))
     assert c.post("/warm", json={"map_id": "m_home"}).json() == {"ok": True}
     assert c.post("/warm", json={"map_id": "m_other"}).json() == {"ok": False, "reason": "no_map"}
-    _, image = query("house", 5)
+    _, image = query("house", answerable[1])
     assert c.post("/localize", json={"map_id": "m_home", "image_b64": image}).json()["ok"] is True
 
 

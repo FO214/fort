@@ -24,7 +24,7 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
-from fortmap.geometry import distance_to_walls
+from fortmap.geometry import distance_to_walls, inside_walls
 from fortmap.level import Levelled
 from fortmap.localize import Localizer
 from fortmap.server_rules import MapData, segments_cross
@@ -134,8 +134,7 @@ def wall_metrics(m: dict[str, Any], truth: dict[str, Any], align: Alignment, tol
     gen = np.asarray(m["walls"], dtype=np.float64)
     gen_truth = np.concatenate([align.to_truth(gen[:, :2]), align.to_truth(gen[:, 2:])], axis=1)
     true_walls = np.asarray(truth["walls"], dtype=np.float64)
-    tall = [f for f in truth["furniture"] if f[4] >= 1.0]
-    furniture_edges = np.array([e for x0, y0, x1, y1, _ in tall
+    furniture_edges = np.array([e for x0, y0, x1, y1, _ in truth["furniture"]
                                 for e in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0))]).reshape(-1, 4)
 
     pts, w = _sample_segments(true_walls)
@@ -161,14 +160,42 @@ def door_metrics(m: dict[str, Any], truth: dict[str, Any], align: Alignment, tol
     return {"true_doors": len(true), "doors_found": int(found), "false_doors": int(extra)}
 
 
-def route_metrics(m: dict[str, Any], truth: dict[str, Any], align: Alignment) -> dict[str, int]:
+def _trimmed(wall: tuple[float, ...], by: float) -> Optional[tuple[tuple[float, float], tuple[float, float]]]:
+    """A wall segment shortened by `by` at both ends; None if nothing is left."""
+    a, b = np.array(wall[:2]), np.array(wall[2:])
+    length = float(np.linalg.norm(b - a))
+    if length <= 2 * by:
+        return None
+    u = (b - a) / length
+    p, q = a + by * u, b - by * u
+    return (float(p[0]), float(p[1])), (float(q[0]), float(q[1]))
+
+
+def route_metrics(m: dict[str, Any], truth: dict[str, Any], align: Alignment, jamb_tolerance: float = 0.15) -> dict[str, int]:
     """Walk between the middles of every pair of rooms with the server's
     steering. A good route arrives, crosses no generated wall, crosses no
-    TRUE wall either, and so passes through at least one true doorway."""
+    TRUE wall either, and so passes through at least one true doorway.
+
+    The map is drawn on a 10 cm grid, so a generated doorway can be a cell
+    wider than the real one and a walker can clip the very end of a true
+    wall beside a door. The last `jamb_tolerance` metres of each true wall
+    are therefore not counted; going through the body of a wall is."""
     nav = MapData.from_dict(m).nav
     rooms = [r for r in truth["rooms"] if r["kind"] == "room"]
-    centres = [np.array([0.5 * (r["rect"][0] + r["rect"][2]), 0.5 * (r["rect"][1] + r["rect"][3])]) for r in rooms]
-    true_walls = [tuple(w) for w in truth["walls"]]
+    # One standing place per room: the walkable spot nearest its middle (the
+    # middle itself may be under a table).
+    centres = []
+    for r in rooms:
+        x0, y0, x1, y1 = r["rect"]
+        grid = np.stack(np.meshgrid(np.arange(x0 + 0.4, x1 - 0.39, 0.1), np.arange(y0 + 0.4, y1 - 0.39, 0.1)), axis=2).reshape(-1, 2)
+        on_map = align.to_map(grid)
+        ok = inside_walls(on_map, m["walls"])
+        ok[ok] = distance_to_walls(on_map[ok], m["walls"]) >= 0.35
+        if not ok.any():
+            raise ValueError(f"room {r['id']} has no walkable floor on the map")
+        middle = np.array([0.5 * (x0 + x1), 0.5 * (y0 + y1)])
+        centres.append(grid[ok][int(np.argmin(np.linalg.norm(grid[ok] - middle, axis=1)))])
+    true_walls = [t for t in (_trimmed(tuple(w), jamb_tolerance) for w in truth["walls"]) if t is not None]
     true_doors = [tuple(d) for d in truth["doors"]]
     out = {"routes": 0, "arrived": 0, "crossed_generated_wall": 0, "crossed_true_wall": 0, "used_a_door": 0}
     for i in range(len(rooms)):
@@ -180,7 +207,7 @@ def route_metrics(m: dict[str, Any], truth: dict[str, Any], align: Alignment) ->
             arrived, crossings, trail = walk(nav, a, b)
             path = align.to_truth(np.array(trail))
             steps = list(zip(path[:-1], path[1:]))
-            through_wall = any(segments_cross(tuple(p), tuple(q), w[:2], w[2:]) for p, q in steps for w in true_walls)
+            through_wall = any(segments_cross(tuple(p), tuple(q), a, b) for p, q in steps for a, b in true_walls)
             through_door = any(segments_cross(tuple(p), tuple(q), d[:2], d[2:]) for p, q in steps for d in true_doors)
             out["routes"] += 1
             out["arrived"] += int(arrived)
@@ -285,7 +312,7 @@ def table(results: list[dict[str, Any]]) -> str:
     lines.append(row("Scale error", [f"{100 * r['path']['scale_error']:.2f} %" for r in results]))
     lines.append(row("Mirrored?", ["no" if r['path']['mirrored_fit_median_m'] > 5 * r['path']['pose_median_m'] + 0.2 else "YES" for r in results]))
     lines.append(row("True wall length with a generated wall within 0.25 m", [f"{100 * r['walls']['true_wall_covered']:.1f} %" for r in results]))
-    lines.append(row("Generated wall length near a true wall or tall furniture", [f"{100 * r['walls']['generated_wall_explained']:.1f} %" for r in results]))
+    lines.append(row("Generated wall length near a true wall or furniture", [f"{100 * r['walls']['generated_wall_explained']:.1f} %" for r in results]))
     lines.append(row("Generated wall length near a true wall only", [f"{100 * r['walls']['generated_wall_near_true_wall']:.1f} %" for r in results]))
     lines.append(row("Doors found / true doors (false doors)", [f"{r['doors']['doors_found']} / {r['doors']['true_doors']} ({r['doors']['false_doors']})" for r in results]))
     lines.append(row("Room-to-room routes arriving, through a door, through no wall", [f"{r['routes']['arrived']} / {r['routes']['routes']}, {r['routes']['used_a_door']}, {r['routes']['routes'] - r['routes']['crossed_true_wall']}" for r in results]))

@@ -177,8 +177,8 @@ function house(seed) {
   return finish(b, rand);
 }
 
-// About 18 x 10 m: a ring corridor round a core of two rooms, with a row of
-// three offices above and three below. Walking the ring brings you back where you began.
+// About 18 x 10 m: a ring corridor round a core of two rooms, with two long
+// offices above and two below (six rooms in all). Walking the ring brings you back where you began.
 function office(seed) {
   const rand = rng(seed);
   const W = r2(18 + rand.range(-0.4, 0.4));
@@ -203,15 +203,15 @@ function office(seed) {
     [0, by, W, by], [0, ty, W, ty],
     [cx0, cy0, cx1, cy0], [cx0, cy1, cx1, cy1], [cx0, cy0, cx0, cy1], [cx1, cy0, cx1, cy1],
   );
-  const topCuts = [0, r2(W / 3 + rand.range(-0.6, 0.6)), r2((2 * W) / 3 + rand.range(-0.6, 0.6)), W];
-  const botCuts = [0, r2(W / 3 + rand.range(-0.6, 0.6)), r2((2 * W) / 3 + rand.range(-0.6, 0.6)), W];
-  for (let i = 0; i < 3; i++) {
+  const topCuts = [0, r2(W / 2 + rand.range(-1.5, 1.5)), W];
+  const botCuts = [0, r2(W / 2 + rand.range(-1.5, 1.5)), W];
+  for (let i = 0; i < 2; i++) {
     const room = { id: `north${i}`, kind: 'room', x0: topCuts[i], y0: ty, x1: topCuts[i + 1], y1: D };
     b.rooms.push(room);
     if (i > 0) b.wall_lines.push([topCuts[i], ty, topCuts[i], D]);
     b.doors.push(doorOnX(rand.range(room.x0 + 1.2, room.x1 - 1.2), ty, rand.range(0.9, 1.0), room.id, 's'));
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const room = { id: `south${i}`, kind: 'room', x0: botCuts[i], y0: 0, x1: botCuts[i + 1], y1: by };
     b.rooms.push(room);
     if (i > 0) b.wall_lines.push([botCuts[i], 0, botCuts[i], by]);
