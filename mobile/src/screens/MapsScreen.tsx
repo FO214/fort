@@ -100,6 +100,7 @@ export function MapsScreen() {
   } else {
     body = (
       <View style={{ gap: space[4] }}>
+        <Button label="Scan a new map" variant="primary" icon="scan" onPress={() => setPhase('scan')} testID="new-scan" />
         {error ? <FieldMessage tone="error" text={error} testID="maps-error" /> : null}
         {scans.length > 0 ? (
           <View style={{ gap: space[2] }} testID="scans">

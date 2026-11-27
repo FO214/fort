@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
-import { CameraView } from 'expo-camera';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { willFire } from '../game/ammo';
 import { feedback } from '../game/feedback';
 import { gunLink } from '../gun/link';
+import { LiveCamera } from '../loc/camera';
+import { useVisualPositioning } from '../loc/visual';
 import { HordeEar, nearestDistance } from '../game/horde';
 import { preloadSounds, setHorde } from '../game/sound';
 import { distXY } from '../game/geo';
@@ -107,6 +108,9 @@ export function MatchScreen() {
   useStayAwake('loonie-mission');
   useLandscape(deployed || turned);
   useTracking(true);
+  // On a scanned map the camera says where the player is, from the moment the mission starts.
+  const cameraOn = (perms.state?.camera ?? 'granted') === 'granted';
+  useVisualPositioning(s.map?.kind === 'scan' && !!s.loc && cameraOn);
 
   const alive = me?.st === 'alive';
   const final = s.mission.phase === 'final';
@@ -287,6 +291,8 @@ export function MatchScreen() {
     // Nothing of the HUD exists yet: the phone is still being turned and mounted.
     return (
       <View style={styles.root} testID="game">
+        {/* Out of sight behind the deploy screen, but running: on a scanned map it has to find the player before the count-in. */}
+        {s.map?.kind === 'scan' && cameraOn ? <LiveCamera /> : null}
         <DeployScreen onRotated={onRotated} onDone={() => s.setDeployed(true)} />
       </View>
     );
@@ -294,10 +300,8 @@ export function MatchScreen() {
 
   return (
     <View style={styles.root} testID="game">
-      {(perms.state?.camera ?? 'granted') === 'granted' ? (
-        // The camera is the background, and nothing more: it reads no codes.
-        <CameraView style={StyleSheet.absoluteFill} facing="back" />
-      ) : null}
+      {/* The camera is the background. On a scanned map it also says where the player is (src/loc). */}
+      {cameraOn ? <LiveCamera /> : null}
 
       <ZombieLayer width={width} height={height} cls={cls} aimRef={aimRef} onAimChange={setOnTarget} inset={Math.max(insets.left, insets.right)} />
       <SquadLayer width={width} height={height} identityOf={idOf} nameOf={nameOf} />

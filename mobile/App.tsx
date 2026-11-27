@@ -11,6 +11,7 @@ import { MainMenuScreen } from './src/screens/MainMenuScreen';
 import { MapsScreen } from './src/screens/MapsScreen';
 import { MatchScreen } from './src/screens/MatchScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
+import { ScanScreen } from './src/screens/ScanScreen';
 import { GalleryScreen } from './src/screens/GalleryScreen';
 import { gunLink } from './src/gun/link';
 import { useStore } from './src/store';
@@ -23,6 +24,7 @@ function Router() {
   switch (phase) {
     case 'join': return <JoinMissionScreen />;
     case 'maps': return <MapsScreen />;
+    case 'scan': return <ScanScreen />;
     case 'lobby': return <LobbyScreen />;
     case 'playing': return <MatchScreen />;
     case 'summary': return <ResultsScreen />;

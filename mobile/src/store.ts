@@ -5,7 +5,7 @@ import { TracerBuffer } from './game/squadView';
 import { ZombieBuffer } from './game/zombies';
 import type { EndedMsg, GameMode, GunClass, LobbyPlayer, LocGrant, MapChoice, MapInfo, MissionState, PlayerSnap, RoomPhase, ServerMsg, Settings } from './net/types';
 
-export type AppPhase = 'menu' | 'join' | 'maps' | 'lobby' | 'playing' | 'summary';
+export type AppPhase = 'menu' | 'join' | 'maps' | 'scan' | 'lobby' | 'playing' | 'summary';
 export type Connection = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
 
 export interface FeedItem { key: string; at: number; text: string; detail?: string; tone: 'good' | 'bad' | 'plain' }

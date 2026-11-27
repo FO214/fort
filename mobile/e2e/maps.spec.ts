@@ -5,8 +5,10 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  accountToken, createSquad, hud, intoMission, joinSquad, phone, place, saveScannedMap, shot, startMission, world,
+  API, LANDSCAPE, accountToken, createSquad, hud, intoMission, joinSquad, phone, place, saveScannedMap, shot, startMission, world,
 } from './helpers';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { TWO_ROOMS } from './scanMap';
 
 /** Sign in from the main menu's "My maps", on a server that signs people in by name. */
@@ -43,7 +45,6 @@ test('an account and its maps: sign in, watch a scan become a map, rename it, re
   const raw = JSON.stringify({ scan_id: pending.scanId, status: 'playable', stage: 'floor plan', fraction: 0.8, map: TWO_ROOMS, files: {} });
   const { createHmac } = await import('node:crypto');
   const { HOOK_SECRET } = await import('./playwright.config');
-  const { API } = await import('./helpers');
   expect((await fetch(`${API}/hooks/pipeline`, { method: 'POST', body: raw, headers: { 'content-type': 'application/json', 'X-Fort-Signature': createHmac('sha256', HOOK_SECRET).update(raw).digest('hex') } })).ok).toBe(true);
   await expect(ada.page.getByTestId('map-Office')).toBeVisible({ timeout: 10_000 });
   await expect(ada.page.getByTestId('scan-Office')).toHaveCount(0);
@@ -176,4 +177,82 @@ test('a mission on a scanned map: the host picks their own map, the camera place
   for (const y of crossings) { expect(y).toBeGreaterThan(3.5); expect(y).toBeLessThan(6.5); }
 
   for (const p of [ada, bo]) await p.ctx.close();
+});
+
+test('scanning a building: the briefing, filming in clips with a motion log, an upload that survives a failure', async ({ browser }) => {
+  // Clips of two seconds and a three-second minimum, so the test does not film for a minute.
+  const ada = await phone(browser, 'Ada', { query: 'scanclip=2&scanmin=3' });
+  const token = await signIn(ada);
+  await ada.page.getByTestId('new-scan').click();
+
+  // The briefing: what makes a good scan, a name, and how high the phone is held (which sets the map's size).
+  const brief = ada.page.getByTestId('scan-brief');
+  await expect(brief).toContainText('Walk slowly');
+  await expect(brief).toContainText('Finish back where you started');
+  await expect(ada.page.getByTestId('scan-start')).toBeDisabled();
+  await ada.page.getByTestId('scan-name').fill('Flat 4B');
+  await ada.page.getByTestId('scan-height').fill('5');
+  await expect(brief).toContainText('Between 0.6 and 2.0 metres');
+  await expect(ada.page.getByTestId('scan-start')).toBeDisabled();
+  await ada.page.getByTestId('scan-height').fill('1.4');
+  await shot(ada.page, '07-scan-brief');
+  await ada.page.getByTestId('scan-start').click();
+
+  // Filmed sideways: upright, it only asks for the turn.
+  await expect(ada.page.getByTestId('scan-capture')).toContainText('Turn your phone sideways');
+  await ada.page.setViewportSize(LANDSCAPE);
+  await expect(ada.page.getByTestId('scan-clips')).toHaveText('ready');
+  // This simulated camera knows its own field of view and which way is down; a phone would leave both out.
+  await ada.page.evaluate(() => { (window as unknown as { __loonieCamera: unknown }).__loonieCamera = { fov_h_deg: 68, g: [0, 1, 0] }; });
+  await ada.page.getByTestId('scan-record').click();
+  await expect(ada.page.getByTestId('scan-clips')).toHaveText('clip 1');
+  await expect(ada.page.getByTestId('scan-finish')).toBeDisabled();           // too short to be a scan yet
+  await expect(ada.page.getByTestId('scan-tip')).toContainText('Keep going');
+  await ada.page.evaluate(() => window.__loonieSim!.step(4));                 // four steps while filming
+  await shot(ada.page, '07-scan-capture');
+  // Recording rolls over into a new clip by itself.
+  await expect(ada.page.getByTestId('scan-clips')).toHaveText('clip 3', { timeout: 10_000 });
+  await ada.page.waitForTimeout(700);                                        // a clip cut off after a split second is not kept
+  await ada.page.evaluate(() => window.__loonieSim!.step(3));
+  await ada.page.waitForTimeout(300);                                        // long enough for the log to note them
+  await expect(ada.page.getByTestId('scan-finish')).toBeEnabled();
+
+  // The first upload attempt fails part-way (the connection drops). The scan is kept and the retry carries on.
+  let dropped = 0;
+  await ada.page.route('**/files/**', (route) => (dropped++ < 3 ? route.abort() : route.continue()));
+  await ada.page.getByTestId('scan-finish').click();
+  await expect(ada.page.getByTestId('scan-upload')).toContainText('The upload stopped', { timeout: 15_000 });
+  await expect(ada.page.getByTestId('scan-error')).toContainText('did not get through');
+  await shot(ada.page, '07-scan-upload-failed');
+  await ada.page.getByTestId('upload-retry').click();
+
+  // Done: back on My maps, where it waits for the pipeline.
+  await expect(ada.page.getByTestId('scan-Flat 4B')).toContainText('Waiting to start', { timeout: 15_000 });
+  await shot(ada.page, '07-scan-queued');
+
+  // One scan on the server, not two, and its files are what the pipeline expects.
+  const mine = await (await fetch(`${API}/maps/mine`, { headers: { authorization: `Bearer ${token}` } })).json();
+  expect(mine.scans).toHaveLength(1);
+  expect(mine.scans[0].status).toBe('queued');
+  const root = path.join(__dirname, 'output', 'storage', 'scans');
+  const folder = fs.readdirSync(root).map((u) => path.join(root, u, mine.scans[0].id)).find((f) => fs.existsSync(f))!;
+  const meta = JSON.parse(fs.readFileSync(path.join(folder, 'scan.json'), 'utf8'));
+  expect(meta.name).toBe('Flat 4B'); expect(meta.phone_height_m).toBe(1.4); expect(meta.device.os).toBe('web');
+  expect(meta.clips.length).toBeGreaterThanOrEqual(3);
+  let steps = 0, seconds = 0;
+  meta.clips.forEach((c: { file: string; log: string; duration_s: number }, i: number) => {
+    expect(c.file).toBe(`clip-${String(i).padStart(3, '0')}.mp4`);
+    const video = fs.readFileSync(path.join(folder, c.file));
+    expect(video.length).toBeGreaterThan(2000);                               // real recorded video, not a stub
+    const log = JSON.parse(fs.readFileSync(path.join(folder, c.log), 'utf8'));
+    expect(log.fov_h_deg).toBe(68);
+    expect(log.samples.length).toBeGreaterThan(c.duration_s * 6);             // about ten a second
+    expect(log.samples[0].t).toBeLessThan(0.3);
+    expect(log.samples[log.samples.length - 1].t).toBeGreaterThan(c.duration_s - 0.4);
+    for (const s of log.samples) { expect(s.g).toEqual([0, 1, 0]); expect(s.steps).toBeGreaterThanOrEqual(steps); steps = s.steps; }
+    seconds += c.duration_s;
+  });
+  expect(steps).toBe(7);                                                      // every step taken while filming is in the log
+  expect(seconds).toBeGreaterThan(5);
+  await ada.ctx.close();
 });
