@@ -44,9 +44,11 @@ Then fix the one place the old repository's address is written down:
    (Both files were checked on a plain Postgres with stand-ins for
    Supabase's own schemas: `supabase/tests/security_check.sql`.)
 3. **Sign-in by emailed code.** Authentication → Providers → Email: on.
-   Authentication → Email Templates → *Magic Link*: put the code in the
-   email, for example `Your FortIRL code is {{ .Token }}`. (By default
-   Supabase emails a link, and the app asks for a code.) The built-in mail
+   Authentication → Email Templates: put the code in both the *Magic Link*
+   and the *Confirm signup* emails, for example
+   `Your FortIRL code is {{ .Token }}`. (By default Supabase emails a link,
+   and the app asks for a code; a first-time sign-in can use either
+   template, depending on the project's settings.) The built-in mail
    sender is limited to a few emails an hour; add your own SMTP under
    Authentication → Settings before letting many people in.
 4. **Sign in with Apple** (iPhone). Authentication → Providers → Apple: on,
