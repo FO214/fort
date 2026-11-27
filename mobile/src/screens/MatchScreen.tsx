@@ -11,6 +11,7 @@ import { HordeEar, nearestDistance } from '../game/horde';
 import { preloadSounds, setHorde } from '../game/sound';
 import { distXY } from '../game/geo';
 import { identityOf } from '../game/identity';
+import { rayReach } from '../game/squadView';
 import { permissionsReady, usePermissions } from '../game/permissions';
 import { OFF_MAP_M, tracking, useTracking } from '../game/tracking';
 import { useLandscape } from '../game/useLandscape';
@@ -25,7 +26,7 @@ import { HudMenu } from '../overlays/HudMenu';
 import { KnockedOverlay } from '../overlays/KnockedOverlay';
 import { PermissionOverlay } from '../overlays/PermissionOverlay';
 import { RevivePrompt } from '../overlays/RevivePrompt';
-import { selectAmmo, selectClass, selectMe, serverNow, useStore, zombies } from '../store';
+import { selectAmmo, selectClass, selectMe, serverNow, tracers, useStore, zombies } from '../store';
 import { alpha, borders, colors, hud, space, touch } from '../theme';
 import { AmmoReadout } from '../ui/AmmoReadout';
 import { Crosshair } from '../ui/Crosshair';
@@ -36,6 +37,7 @@ import { Icon } from '../ui/Icon';
 import { hasFloorPlan } from '../ui/MapView';
 import { Minimap } from '../ui/Minimap';
 import { EventBanner, ObjectiveBanner } from '../ui/ObjectiveBanner';
+import { SquadLayer } from '../ui/SquadLayer';
 import { SQUAD_PANEL_W, SQUAD_PANEL_W_COMPACT, SquadFeed, SquadPanel } from '../ui/SquadPanel';
 import { StatusHints, type Hint } from '../ui/StatusHints';
 import { T } from '../ui/T';
@@ -162,6 +164,11 @@ export function MatchScreen() {
       && willFire({ ammo: selectAmmo(st), reloading: st.reloadingUntil > t, sinceLastShotS: t - lastShotAt.current, fireIntervalS: weapon.fire_interval_s })) {
       lastShotAt.current = t;
       st.predictShot(seq);
+      // The tracer leaves the gun now, not when the server has heard about it.
+      const pose = tracking.pose();
+      const target = aim.ids.length ? zombies.sample(t).find((z) => z.id === aim.ids[0]) : undefined;
+      const range = target ? Math.hypot(target.x - pose.x, target.y - pose.y) : rayReach(st.map?.walls ?? [], pose.x, pose.y, aim.heading, weapon.range_m);
+      tracers.add({ by: st.session?.playerId ?? '', x: pose.x, y: pose.y, h: aim.heading, pitch: pose.pitch, range, hit: target?.id ?? null }, t, true);
     }
     if (loaded) { setKick((k) => k + 1); gunLink.pulse(40); }
     feedback(loaded ? 'fire' : 'empty', weapon?.id);
@@ -286,6 +293,7 @@ export function MatchScreen() {
       ) : null}
 
       <ZombieLayer width={width} height={height} cls={cls} aimRef={aimRef} onAimChange={setOnTarget} inset={Math.max(insets.left, insets.right)} />
+      <SquadLayer width={width} height={height} identityOf={idOf} nameOf={nameOf} />
 
       {/* Local scrims where the HUD sits, top and bottom. The middle of the camera is left alone. */}
       <LinearGradient colors={[colors.camera.scrimFrom, colors.camera.scrimTo]} style={[styles.scrim, { top: 0, height: 96 }]} pointerEvents="none" />

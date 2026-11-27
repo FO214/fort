@@ -83,6 +83,8 @@ export type ServerMsg =
       /** Extraction `[progress 0–1, holders needed, ids holding]`. */
       ex: [number, number, string[]]; z: ZombieRow[]; p: PlayerSnap[] }
   | { t: 'fired'; player_id: string; seq: number; reason: string; ammo: number; hits: [number, number][] }
+  /** One shot that went off: from where, which way, how far it flew, and what it hit. For tracers. */
+  | { t: 'shot'; by: string; x: number; y: number; h: number; pitch: number; range: number; hit: number | null }
   | { t: 'zhit'; id: number; hp: number; by: string; dmg: number }
   | { t: 'zkill'; id: number; by: string; x: number; y: number }
   | { t: 'hurt'; player_id: string; hp: number; dmg: number; dir: number; by: number; bleed?: number }

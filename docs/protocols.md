@@ -238,20 +238,22 @@ Positions were already map metres, so most messages are unchanged.
 
 Removed: `pair_gun`, the `/device` socket, `gun` relay messages, UDP discovery.
 
-Added, client to server:
-
-- `fire` gains `x`, `y` (where the shooter stood), `pitch`, and `range` (metres
-  to what was hit, or the weapon's reach on a miss).
-
 Added, server to clients:
 
-- `{"t": "shot", "by": player_id, "x", "y", "heading", "pitch", "range", "hit": zombie_id | null}`
-  to everyone in the room for every accepted shot, so phones can draw tracers.
+- `{"t": "shot", "by": player_id, "x", "y", "h", "pitch", "range", "hit": zombie_id | null}`
+  to everyone in the room for every shot that goes off, so phones can draw
+  tracers. `x`, `y` is where the shooter stood, `h` the map heading of the gun,
+  `pitch` its elevation, and `range` how far the bullet flew in metres: to the
+  zombie it hit, or the weapon's reach, or the first wall in the way. The
+  shooter's own phone draws its tracer at once and ignores its own `shot`.
+
+`fire` itself is unchanged: the server already knows where each player stands
+and which way they face from `pos`.
 
 Changed:
 
 - On a map with walls the server drops a claimed hit when a wall stands
-  between the shooter and the zombie.
+  between the shooter and the zombie (`fired` reason `blocked`).
 - `start` takes no latitude and longitude on a scanned map.
 - `set_map` accepts the id of one of the host's own saved maps.
 

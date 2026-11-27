@@ -96,9 +96,9 @@ def test_a_shot_on_target_hurts_the_zombie():
     place(r, a, 0, 0)
     z = r.world.spawn(WALKER, 0, 10)                    # dead ahead
     ev = r.fire(a.id, 1, [z.id], 0.0, T0 + 1)
-    assert kinds(ev) == ["fired", "zhit"]
+    assert kinds(ev) == ["fired", "shot", "zhit"]
     assert ev[0]["reason"] == "hit" and ev[0]["hits"] == [[z.id, WALKER.hp - 2]]
-    assert ev[1] == {"t": "zhit", "id": z.id, "hp": WALKER.hp - 2, "by": a.id, "dmg": 2}
+    assert ev[2] == {"t": "zhit", "id": z.id, "hp": WALKER.hp - 2, "by": a.id, "dmg": 2}
     assert a.ammo == CLASSES["pistol"].magazine - 1 and a.shots == 1 and a.damage == 2
 
 
@@ -111,8 +111,8 @@ def test_killing_a_zombie_is_announced_and_credited():
     for seq in range(1, 4):                             # 6 hp / 2 damage
         ev = r.fire(a.id, seq, [z.id], 0.0, t)
         t += 0.5
-    assert kinds(ev) == ["fired", "zhit", "zkill"]
-    assert ev[2] == {"t": "zkill", "id": z.id, "by": a.id, "x": 0, "y": 10}
+    assert kinds(ev) == ["fired", "shot", "zhit", "zkill"]
+    assert ev[3] == {"t": "zkill", "id": z.id, "by": a.id, "x": 0, "y": 10}
     assert z.id not in r.world.zombies and a.kills == 1
     late = r.fire(a.id, 9, [z.id], 0.0, t)              # someone else's bullet got there first
     assert late[0]["reason"] == "gone" and a.ammo == CLASSES["pistol"].magazine - 4
@@ -122,9 +122,24 @@ def test_empty_trigger_pull_is_a_miss_that_costs_a_round():
     r, a, _ = make_room()
     r.start(a.id, T0)
     ev = r.fire(a.id, 1, [], 45.0, T0 + 1)
-    assert ev == [{"t": "fired", "player_id": a.id, "seq": 1, "reason": "miss",
-                   "ammo": CLASSES["pistol"].magazine - 1, "hits": []}]
+    assert ev[0] == {"t": "fired", "player_id": a.id, "seq": 1, "reason": "miss",
+                     "ammo": CLASSES["pistol"].magazine - 1, "hits": []}
+    assert kinds(ev) == ["fired", "shot"]
     assert a.heading == 45.0                            # the shot tells us where the gun points
+
+
+def test_every_shot_that_goes_off_is_told_to_the_whole_squad_for_tracers():
+    r, a, _ = make_room()
+    r.start(a.id, T0)
+    r.update_pos(a.id, 2.0, 3.0, 3.0, 0.0, -4.0)
+    z = r.world.spawn(WALKER, 2, 15)
+    hit = r.fire(a.id, 1, [z.id], 0.0, T0 + 1)[1]
+    # From where the shooter stands, along the gun, as far as the zombie it hit.
+    assert hit == {"t": "shot", "by": a.id, "x": 2.0, "y": 3.0, "h": 0.0, "pitch": -4.0, "range": 12.0, "hit": z.id}
+    miss = r.fire(a.id, 2, [], 90.0, T0 + 2)[1]
+    assert miss["hit"] is None and miss["h"] == 90.0 and miss["range"] == CLASSES["pistol"].range_m
+    # A pull that does not go off (cooldown, reloading, empty) draws nothing.
+    assert kinds(r.fire(a.id, 3, [], 0.0, T0 + 2.05)) == ["fired"]
 
 
 def test_claimed_hit_must_match_where_the_gun_points():

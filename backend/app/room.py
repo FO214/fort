@@ -254,6 +254,10 @@ class Room:
         reason = "miss"
         struck: list[list[int]] = []
         after: list[Event] = []
+        # How far the bullet travels, for the tracer every phone draws: to the
+        # zombie it hit, or the weapon's reach, or the first wall in the way.
+        reach: float = w.range_m
+        hit_id: Optional[int] = None
         for zid in hits[:1]:               # one bullet, one zombie: the nearest blocks
             z = self.world.zombies.get(zid)
             if z is None:
@@ -269,10 +273,14 @@ class Room:
             if off > gate:
                 reason = "off_target"
                 continue
+            if self.map.nav is not None and not self.map.nav.clear((p.x, p.y), (z.x, z.y)):
+                reason = "blocked"                 # there is a wall between them
+                continue
             zx, zy = z.x, z.y
             _, killed = self.world.damage(zid, w.damage)
             p.damage += w.damage
             reason = "hit"
+            reach, hit_id = dist, zid
             struck.append([zid, z.hp])
             after.append({"t": "zhit", "id": zid, "hp": z.hp, "by": p.id, "dmg": w.damage})
             if killed:
@@ -280,10 +288,19 @@ class Room:
                 after.append({"t": "zkill", "id": zid, "by": p.id, "x": round(zx, 2),
                               "y": round(zy, 2)})
 
+        if hit_id is None and self.map.nav is not None:
+            a = math.radians(p.heading)
+            end = (p.x + math.sin(a) * w.range_m, p.y + math.cos(a) * w.range_m)
+            stop = self.map.nav.first_block((p.x, p.y), end)
+            if stop is not None:
+                reach = dist_xy(p.x, p.y, stop[0], stop[1])
+        shot: Event = {"t": "shot", "by": p.id, "x": round(p.x, 2), "y": round(p.y, 2), "h": round(p.heading, 1),
+                       "pitch": round(p.pitch, 1), "range": round(reach, 1), "hit": hit_id}
+
         if p.ammo == 0:
             self._start_reload(p, now)
             after.append({"t": "reload", "player_id": p.id, "until": p.reloading_until})
-        return [self._fired(p, seq, reason, struck), *after]
+        return [self._fired(p, seq, reason, struck), shot, *after]
 
     def reload(self, pid: str, now: float) -> list[Event]:
         p = self._p(pid)

@@ -77,6 +77,15 @@ def test_line_of_sight(nav):
 
 # ------------------------------------------------------------------ routes
 
+def test_a_bullet_stops_at_the_first_wall(nav):
+    # West room, firing east along y = 2: the dividing wall at x = 10 is in the way.
+    assert nav.first_block((5, 2), (30, 2)) == pytest.approx((10, 2))
+    # Through the door (y = 5) it carries on to the far outside wall.
+    assert nav.first_block((5, 5), (30, 5)) == pytest.approx((20, 5))
+    # A shot that stays inside the room meets nothing.
+    assert nav.first_block((2, 2), (8, 8)) is None
+
+
 def test_route_goes_through_the_door(nav):
     frm, to = (5, 1), (15, 1)                                           # opposite corners, wall between
     assert nav.waypoint(frm, to) == (10, 5)                             # head for the door first
@@ -164,6 +173,22 @@ def test_crowding_does_not_shove_zombies_through_walls(nav):
 
 
 # ------------------------------------------------------------------ the room on a building map
+
+def test_walls_stop_bullets_and_end_tracers(tworooms):
+    r = Room("WALL", Settings(map="tworooms"), now=0.0, tuning=Tuning(grace_s=10_000), rng=random.Random(1))
+    ada = r.add_player("Ada")
+    r.start(ada.id, 0.0)
+    r.update_pos(ada.id, 5.0, 2.0, 1.0, 90.0, 0.0)            # west room, facing east
+    behind_wall = r.world.spawn(WALKER, 15, 2)                 # east room: the dividing wall is between them
+    fired, shot = r.fire(ada.id, 1, [behind_wall.id], 90.0, 1.0)[:2]
+    assert fired["reason"] == "blocked" and behind_wall.hp == WALKER.hp
+    assert shot["hit"] is None and shot["range"] == 5.0        # the tracer ends on the wall
+    # Through the doorway the same shot lands.
+    r.update_pos(ada.id, 5.0, 5.0, 1.0, 90.0, 0.0)
+    in_view = r.world.spawn(WALKER, 15, 5)
+    fired, shot = r.fire(ada.id, 2, [in_view.id], 90.0, 2.0)[:2]
+    assert fired["reason"] == "hit" and shot["hit"] == in_view.id and shot["range"] == 10.0
+
 
 def test_host_picks_the_map_in_the_lobby(tworooms):
     r = Room("T", Settings(), now=0, tuning=Tuning(grace_s=10_000))

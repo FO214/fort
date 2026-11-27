@@ -593,6 +593,77 @@ test('zombies are the 3D model: drawn from the side they are seen from, biting, 
   for (const p of [ada, bo]) await p.ctx.close();
 });
 
+test('the squad on screen: a name tag over a teammate, and a tracer for every shot', async ({ browser }) => {
+  const ada = await phone(browser, 'Ada');
+  const code = await createSquad(ada);
+  const bo = await phone(browser, 'Bo');
+  await joinSquad(bo, code);
+  await startMission([ada, bo]);
+  for (const p of [ada, bo]) await intoMission(p);
+  await place(ada.page, 0, 0, 0);                          // Ada faces north
+  await place(bo.page, -3, 12, 90);                        // Bo is ahead of her and a little left, facing east: across her view
+
+  // Ada sees Bo's tag over his head: who, how far, left of centre. Bo, looking away, sees none.
+  const tag = ada.page.getByTestId('tag-Bo');
+  await expect(tag).toBeVisible();
+  await expect(tag).toContainText('Bo');
+  await expect(tag).toContainText('12 m');
+  const placed = await ada.page.evaluate(() => window.__loonieAR!.tags[0]);
+  expect(placed.name).toBe('Bo');
+  expect(placed.x).toBeGreaterThan(200); expect(placed.x).toBeLessThan(422);
+  expect(placed.y).toBeLessThan(195);                      // above the horizon: over a head, not at the feet
+  expect(placed.hidden).toBe(false);
+  await expect(ada.page.getByTestId('tag-Ada')).toHaveCount(0);            // nobody gets a tag for themselves
+  await expect(bo.page.getByTestId('tag-Ada')).toHaveCount(0);             // Ada is behind him
+  await expect(ada.page.getByTestId('banner')).toHaveCount(0, { timeout: 8000 });   // let the opening banner clear the view
+  await shot(ada.page, '05-hud-name-tag');
+
+  // Tracers last a sixth of a second, so each phone keeps a record of every one it draws.
+  for (const p of [ada, bo]) {
+    await p.page.evaluate(() => {
+      const w = window as unknown as { __seen: unknown[] };
+      w.__seen = [];
+      const tick = () => { w.__seen.push(...window.__loonieAR!.tracers.map((t) => ({ ...t }))); requestAnimationFrame(tick); };
+      tick();
+    });
+  }
+  type Seen = { key: number; mine: boolean; x1: number; y1: number; x2: number; y2: number };
+  const seenBy = (p: typeof ada) => p.page.evaluate(() => (window as unknown as { __seen: Seen[] }).__seen);
+
+  // Bo fires. Ada sees the shot leave from where Bo stands and travel right, across her view.
+  await bo.page.getByTestId('fire').click();
+  await expect.poll(async () => (await seenBy(ada)).filter((t) => !t.mine).length).toBeGreaterThan(0);
+  const fromBo = (await seenBy(ada)).filter((t) => !t.mine);
+  expect(Math.abs(fromBo[0].x1 - placed.x)).toBeLessThan(40);              // it starts under his tag
+  expect(fromBo[0].y1).toBeGreaterThan(placed.y);                          // at gun height, below the tag
+  expect(fromBo[fromBo.length - 1].x2).toBeGreaterThan(fromBo[0].x1 + 30);
+  // Bo saw his own shot at once, drawn from his own gun up to his crosshair; he did not draw it twice.
+  const bos = await seenBy(bo);
+  expect(bos.length).toBeGreaterThan(0);
+  expect(bos.every((t) => t.mine)).toBe(true);
+  expect(new Set(bos.map((t) => t.key)).size).toBe(1);
+  expect(Math.abs(bos[0].x2 - 422)).toBeLessThan(3);
+  expect(bos[0].y1).toBeGreaterThan(bos[0].y2);
+
+  // Bo turns round: now he sees Ada's tag, and she is 12 m away from him too.
+  await place(bo.page, -3, 12, 190);
+  await expect(bo.page.getByTestId('tag-Ada')).toContainText('12 m');
+
+  // For the record: a picture with tracers in it. They are too brief to catch, so a few are replayed here.
+  const boId = await bo.page.evaluate(() => window.__loonieStore!.getState().session.playerId as string);
+  await ada.page.evaluate((by) => {
+    const fire = () => {
+      window.__loonieStore!.getState().handle({ t: 'shot', by, x: -3, y: 12, h: 90, pitch: 0, range: 30, hit: null });
+      window.__loonieStore!.getState().handle({ t: 'shot', by, x: -3, y: 12, h: 150, pitch: -2, range: 9, hit: null });
+    };
+    fire();
+    (window as unknown as { __replay: number }).__replay = window.setInterval(fire, 60);
+  }, boId);
+  await shot(ada.page, '05-hud-tracers');
+  await ada.page.evaluate(() => window.clearInterval((window as unknown as { __replay: number }).__replay));
+  for (const p of [ada, bo]) await p.ctx.close();
+});
+
 test('a phone that reloads the page mid-mission drops back into it', async ({ browser }) => {
   const ada = await phone(browser, 'Ada');
   await createSquad(ada);

@@ -4,13 +4,14 @@
  */
 import { test, expect } from '@playwright/test';
 import { fromLocal, toLocal, angleDiffDeg } from '../src/game/geo';
+import { Glide, MUZZLE_M, TRACER_S, TracerBuffer, rayReach, screenPoint, tagPlace, tracerLine, wallBetween } from '../src/game/squadView';
 import { GunDecoder, cmdDebounce, cmdIdentify, cmdPulse, encodePacket, fromBase64, parsePacket, toBase64 } from '../src/gun/protocol';
 import { OrientationTracker, pitchFromAttitude } from '../src/game/orientation';
 import { PositionTracker, STEP_M } from '../src/game/position';
 import { StepDetector } from '../src/game/steps';
 import { PENDING_SHOT_S, expire, settle, shownAmmo, willFire } from '../src/game/ammo';
 import { EARSHOT_M, FULL_AT_M, HordeEar, RATE_MAX, RATE_MIN, hordeVoice, nearestDistance } from '../src/game/horde';
-import { DEATH_FX_S, ZombieBuffer, pickTargets, project, underCrosshair, type Camera } from '../src/game/zombies';
+import { DEATH_FX_S, EYE_M, ZombieBuffer, pickTargets, project, underCrosshair, type Camera } from '../src/game/zombies';
 import { Z_ATTACK, Z_CHASE } from '../src/net/types';
 import { FIGURE_ASPECT, ZOMBIE_KINDS, cellPlace, facing, frameAt, spriteBox, turnOf } from '../src/ui/spriteBox';
 import { ZOMBIE_ANGLES, ZOMBIE_SHEETS } from '../src/ui/zombieSheets';
@@ -89,6 +90,107 @@ test.describe('gun packets', () => {
     }
     expect(toBase64(new Uint8Array([1, 3, 1, 200, 4, 3, 2, 1]))).toBe(Buffer.from([1, 3, 1, 200, 4, 3, 2, 1]).toString('base64'));
     expect([...fromBase64('AQMByAQDAgE=')]).toEqual([1, 3, 1, 200, 4, 3, 2, 1]);
+  });
+});
+
+test.describe('squad on the camera view', () => {
+  const cam = (over: Partial<Camera> = {}): Camera => ({ x: 0, y: 0, heading: 0, pitch: 0, width: 800, height: 400, hfov: 60, ...over });
+
+  test('a point dead ahead at eye height is the centre of the screen; left is left; behind is not drawn', () => {
+    const ahead = screenPoint(0, 10, EYE_M, cam())!;
+    expect(ahead.sx).toBeCloseTo(400); expect(ahead.sy).toBeCloseTo(200); expect(ahead.dist).toBeCloseTo(10);
+    expect(screenPoint(-3, 10, EYE_M, cam())!.sx).toBeLessThan(400);
+    expect(screenPoint(3, 10, EYE_M, cam())!.sx).toBeGreaterThan(400);
+    expect(screenPoint(0, 10, 0, cam())!.sy).toBeGreaterThan(200);           // the floor is below the horizon
+    expect(screenPoint(0, -10, EYE_M, cam())).toBeNull();
+    // It agrees with the zombie projection: the same feet, the same head.
+    const z = project(2, 12, cam())!;
+    expect(screenPoint(2, 12, 0, cam())!.sy).toBeCloseTo(z.bottom);
+    expect(screenPoint(2, 12, 0, cam())!.sx).toBeCloseTo(z.sx);
+  });
+
+  test('a name tag sits over the head, shrinks in weight with distance, and is dropped off-screen', () => {
+    const near = tagPlace(0, 5, cam())!, far = tagPlace(0, 50, cam())!;
+    const head = project(0, 5, cam())!.top;
+    expect(near.sy).toBeLessThan(head);                                      // above the top of a standing figure
+    expect(near.sx).toBeCloseTo(400);
+    expect(near.weight).toBe(1); expect(far.weight).toBeLessThan(near.weight); expect(far.weight).toBeGreaterThanOrEqual(0.35);
+    expect(tagPlace(0, -5, cam())).toBeNull();                               // behind
+    expect(tagPlace(30, 5, cam())).toBeNull();                               // far off to the side
+    // Facing east, someone to the east is ahead.
+    expect(tagPlace(8, 0, cam({ heading: 90 }))!.sx).toBeCloseTo(400);
+  });
+
+  test('walls: the same strict crossing rule as the server', () => {
+    const walls: [number, number, number, number][] = [[10, 0, 10, 4], [10, 6, 10, 10]];   // a wall with a door at y 4..6
+    expect(wallBetween(walls, 5, 2, 15, 2)).toBe(true);
+    expect(wallBetween(walls, 5, 5, 15, 5)).toBe(false);                     // through the door
+    expect(wallBetween(walls, 5, 2, 9, 8)).toBe(false);                      // same room
+    expect(wallBetween(walls, 5, 4, 15, 4)).toBe(false);                     // grazing the end of a wall does not count
+    expect(wallBetween([], 0, 0, 100, 100)).toBe(false);
+  });
+
+  test('a shot flies to the first wall, or its full range in the open', () => {
+    const walls: [number, number, number, number][] = [[10, 0, 10, 4], [10, 6, 10, 10], [20, 0, 20, 10]];
+    expect(rayReach(walls, 5, 2, 90, 35)).toBeCloseTo(5);
+    expect(rayReach(walls, 5, 5, 90, 35)).toBeCloseTo(15);                   // through the door, to the far wall
+    expect(rayReach(walls, 5, 5, 270, 35)).toBeCloseTo(35);                  // nothing that way
+    expect(rayReach([], 0, 0, 0, 50)).toBe(50);
+  });
+
+  test('a teammate\'s tracer runs along their shot, from their gun toward what they hit', () => {
+    // Bo stands 20 m ahead and 4 m to the left, firing east (across the view, left to right) at something 8 m from him.
+    const shot = { x: -4, y: 20, h: 90, pitch: 0, range: 8, mine: false };
+    const early = tracerLine({ ...shot, age: 0.2 }, cam())!, late = tracerLine({ ...shot, age: 0.9 }, cam())!;
+    expect(early.x2).toBeGreaterThan(early.x1);                              // heading right
+    expect(late.x2).toBeGreaterThan(early.x2);                               // and the lit part moves along with age
+    expect(Math.abs(early.y2 - early.y1)).toBeLessThan(2);                   // level shot, drawn level
+    const bo = screenPoint(-4, 20, MUZZLE_M, cam())!;
+    expect(early.x1).toBeCloseTo(bo.sx, 0); expect(early.y1).toBeCloseTo(bo.sy, 0);   // it starts at Bo's gun
+    // A shot pitched up climbs on screen.
+    const up = tracerLine({ ...shot, pitch: 20, age: 0.5 }, cam())!;
+    expect(up.y2).toBeLessThan(up.y1);
+  });
+
+  test('your own tracer leaves from below the crosshair and ends on it', () => {
+    const line = tracerLine({ x: 0, y: 0, h: 0, pitch: 0, range: 30, age: 1, mine: true }, cam())!;
+    expect(line.x1).toBeCloseTo(400); expect(line.x2).toBeCloseTo(400);
+    expect(line.y1).toBeGreaterThan(200);                                    // starts low, at the gun
+    expect(line.y2).toBeGreaterThan(200); expect(line.y2 - 200).toBeLessThan(6);   // and closes on the centre
+    expect(line.y2).toBeLessThan(line.y1);
+  });
+
+  test('a shot from behind the camera is cut where it enters the view, never wrapped round', () => {
+    // Fired from 5 m behind, straight ahead past the camera on its right-hand side.
+    const line = tracerLine({ x: 1.5, y: -5, h: 0, pitch: 0, range: 40, age: 1, mine: false }, cam())!;
+    expect(line.x1).toBeGreaterThan(400); expect(line.x2).toBeGreaterThan(400);
+    expect(Number.isFinite(line.x1) && Number.isFinite(line.y1)).toBe(true);
+    // One that never comes in front is not drawn at all.
+    expect(tracerLine({ x: 0, y: -5, h: 180, pitch: 0, range: 40, age: 0.5, mine: false }, cam())).toBeNull();
+    expect(tracerLine({ x: 300, y: 5, h: 0, pitch: 0, range: 40, age: 0.5, mine: false }, cam())).toBeNull();   // far off to the side
+  });
+
+  test('tracers fade out and are forgotten', () => {
+    const b = new TracerBuffer();
+    b.add({ by: 'bo', x: 0, y: 0, h: 0, pitch: 0, range: 10, hit: null }, 100, false);
+    expect(b.live(100).map((t) => t.age)).toEqual([0]);
+    expect(b.live(100 + TRACER_S / 2)[0].age).toBeCloseTo(0.5);
+    expect(b.live(100 + TRACER_S + 0.01)).toEqual([]);
+    b.add({ by: 'bo', x: 0, y: 0, h: 0, pitch: 0, range: 10, hit: 7 }, 200, true);
+    b.clear();
+    expect(b.live(200)).toEqual([]);
+  });
+
+  test('a teammate\'s tag glides to each new position, and jumps only when they really jumped', () => {
+    const g = new Glide();
+    expect(g.move('bo', 0, 0, 0.033)).toEqual({ x: 0, y: 0 });
+    const a = g.move('bo', 1, 0, 0.033);
+    expect(a.x).toBeGreaterThan(0); expect(a.x).toBeLessThan(1);             // part of the way
+    for (let i = 0; i < 30; i++) g.move('bo', 1, 0, 0.033);
+    expect(g.move('bo', 1, 0, 0.033).x).toBeCloseTo(1, 2);                   // gets there
+    expect(g.move('bo', 40, 0, 0.033).x).toBe(40);                           // a respawn or a re-anchor: no sliding across the map
+    g.keep(new Set());
+    expect(g.move('bo', 5, 5, 0.033)).toEqual({ x: 5, y: 5 });               // forgotten once gone
   });
 });
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { expire, settle, shownAmmo, type PendingShot } from './game/ammo';
+import { TracerBuffer } from './game/squadView';
 import { ZombieBuffer } from './game/zombies';
 import type { EndedMsg, GameMode, GunClass, LobbyPlayer, MapChoice, MapInfo, MissionState, PlayerSnap, RoomPhase, ServerMsg, Settings } from './net/types';
 
@@ -41,6 +42,8 @@ export interface Session { code: string; playerId: string; token: string }
  * outside React state: the AR layer reads this buffer directly.
  */
 export const zombies = new ZombieBuffer();
+/** Shots still glowing on screen. Like the zombies, read every frame by the drawing layer. */
+export const tracers = new TracerBuffer();
 
 interface State {
   phase: AppPhase;
@@ -264,7 +267,7 @@ export const useStore = create<State>((set, get) => ({
         const me = s.roster.find((p) => p.id === myId);
         const cls = me ? s.classes[me.cls] : undefined;
         const fresh = s.phase !== 'playing';       // a reconnect re-sends `started` mid-mission
-        if (fresh) zombies.clear();
+        if (fresh) { zombies.clear(); tracers.clear(); }
         const mode: GameMode = m.mode ?? (m.mission.phase === 'endless' ? 'endless' : 'mission');
         set({
           phase: 'playing', roomPhase: 'playing', map: m.map, mission: m.mission, serverOffset: m.now - now,
@@ -306,6 +309,10 @@ export const useStore = create<State>((set, get) => ({
         set({ ammo: m.ammo, pendingShots: settle(s.pendingShots, m.seq), shots: [...s.shots.slice(-5), shot] });
         return;
       }
+      case 'shot':
+        // This phone drew its own shot the moment the trigger was pulled.
+        if (m.by !== myId) tracers.add(m, now + s.serverOffset, false);
+        return;
       case 'zhit':
         zombies.onHit(m.id, now + s.serverOffset);
         return;
@@ -371,6 +378,7 @@ export const useStore = create<State>((set, get) => ({
 
   leave: () => {
     zombies.clear();
+    tracers.clear();
     set({
       phase: 'menu', session: null, hostId: null, roster: [], settings: null, roomPhase: 'lobby',
       ended: null, feed: [], banner: null, shots: [], damages: [], squad: [], mission: NO_MISSION, extract: NO_EXTRACT, zombieCount: 0,

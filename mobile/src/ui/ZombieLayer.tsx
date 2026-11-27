@@ -56,7 +56,11 @@ export const arDebug: {
   /** `x`, `y`: the centre of the body on screen; `h`: its height. Then which frame it shows. */
   items: { id: number; x: number; y: number; h: number; dist: number; aimed: boolean; clip: ZombieClip; row: number; mirror: boolean; frame: number }[];
   aim: number[]; threats: number[];
-} = { items: [], aim: [], threats: [] };
+  /** Teammates' name tags: `x`, `y` is the foot of the tag, over their head. */
+  tags: { id: string; name: string; x: number; y: number; dist: number; hidden: boolean }[];
+  /** Tracers on screen this frame, tail to head. */
+  tracers: { key: number; mine: boolean; x1: number; y1: number; x2: number; y2: number }[];
+} = { items: [], aim: [], threats: [], tags: [], tracers: [] };
 if (typeof window !== 'undefined') (window as unknown as { __loonieAR?: unknown }).__loonieAR = arDebug;
 
 export function ZombieLayer({ width, height, cls, aimRef, onAimChange, inset = 0 }: {

@@ -48,6 +48,8 @@ declare global {
     __loonieAR?: {
       items: { id: number; x: number; y: number; h: number; dist: number; aimed: boolean; clip: 'move' | 'attack' | 'die'; row: number; mirror: boolean; frame: number }[];
       aim: number[]; threats: number[];
+      tags: { id: string; name: string; x: number; y: number; dist: number; hidden: boolean }[];
+      tracers: { key: number; mine: boolean; x1: number; y1: number; x2: number; y2: number }[];
     };
   }
 }

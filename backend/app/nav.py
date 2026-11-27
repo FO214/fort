@@ -62,6 +62,24 @@ class Nav:
                 return False
         return True
 
+    def first_block(self, p: Point, q: Point) -> Optional[Point]:
+        """Where a straight line from p towards q first meets a wall, or None
+        if it reaches q. This is where a bullet stops."""
+        best: Optional[Point] = None
+        best_t = math.inf
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        for x1, y1, x2, y2 in self.walls:
+            if not segments_cross(p, q, (x1, y1), (x2, y2)):
+                continue
+            wx, wy = x2 - x1, y2 - y1
+            denom = dx * wy - dy * wx
+            if denom == 0:
+                continue
+            t = ((x1 - p[0]) * wy - (y1 - p[1]) * wx) / denom
+            if 0.0 <= t < best_t:
+                best_t, best = t, (p[0] + dx * t, p[1] + dy * t)
+        return best
+
     # ---- routes ------------------------------------------------------------
     def nearest_node(self, p: Point) -> Optional[str]:
         """The closest corridor node that can be walked to in a straight
