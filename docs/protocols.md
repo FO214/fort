@@ -141,7 +141,40 @@ the field of view out from the pictures). The test scans carry both.
 
 For tests, a scan may instead carry `frames/000000.jpg ...` plus
 `frames.json` (`{ "fps": 3, "fov_h_deg": 68, "frames": [ { "file", "t", "g", "steps" } ] }`).
-The pipeline accepts either.
+
+### An imported capture
+
+The third form is a capture made with a LiDAR scanning app and exported from
+it, uploaded as it is:
+
+```
+scans/{user_id}/{scan_id}/
+  scan.json         "kind": "import", "capture": { "file": "capture.zip", "bytes": 482113024 }, "clips": []
+  capture.zip       at most 2 GB
+```
+
+The pipeline unpacks the archive (refusing anything that would write outside
+its work folder, and anything unreasonably large), works out which app it
+came from, and turns it into frames with positions:
+
+- Polycam's "raw data" export: `keyframes/images/*.jpg` with
+  `keyframes/cameras/*.json` (the `corrected_` folders when present).
+- 3D Scanner App's "all data" export: `frame_NNNNN.jpg` with
+  `frame_NNNNN.json`.
+- Anything else is refused with a message naming those two.
+
+What an import adds is where the camera was for each picture, in real
+metres, in a frame that knows which way is up. In `frames.json` that is
+`"pos": [x, y, z]` on each frame and `"up": [0, 1, 0]` at the top. The
+pipeline still reconstructs the building from the pictures, then fits its
+reconstruction onto those positions, which gives the map its true size and
+level (`stats.scale_source` is then `device_tracking`) with no guess from
+how high the phone was held. If the positions do not fit, it falls back to
+the guess and says so.
+
+No real export from either app has been through this code: the formats are
+implemented from their public descriptions and tested with captures written
+by the tests themselves.
 
 ## 3. A map: what the pipeline produces
 
@@ -299,8 +332,11 @@ token is a Supabase session token. In development the server issues its own.
 |---|---|
 | `POST /auth/dev` `{ "name" }` | Development only: returns a token |
 | `GET /me` | The signed-in user |
-| `GET /maps/mine` | The user's saved maps with their status |
-| `POST /scans` `{ "name", "phone_height_m", "device", "clips": n }` | Starts a scan: returns its id and one upload URL per file |
+| `GET /maps/mine` | The user's saved maps, and their scans still being processed |
+| `GET /maps/{id}` | One map in full: its `map.json`, and links to its preview picture and 3D model |
+| `GET /auth/config` | How this server signs people in (`dev` or `supabase`, with the Supabase project's public details); needs no token |
+| `POST /scans` `{ "name", "phone_height_m", "device", "clips": [{ "duration_s" }] }` | Starts a filmed scan: returns its id and one upload URL per file |
+| `POST /scans` `{ "name", "device", "capture": { "bytes" } }` | Starts an imported scan: returns its id and the upload URL for `capture.zip` |
 | `POST /scans/{id}/done` | All files are up: start the pipeline |
 | `GET /scans/{id}` | Status: `uploading`, `queued`, `processing` (with a stage and a fraction), `playable`, `complete`, `failed` |
 | `PATCH /maps/{id}` `{ "name"?, "scale"?, "start"?, "helicopter"? }` | Rename, rescale, move the start or the extraction point |

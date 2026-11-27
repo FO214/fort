@@ -272,3 +272,62 @@ test('scanning a building: the briefing, filming in clips with a motion log, an 
   expect(seconds).toBeGreaterThan(5);
   await ada.ctx.close();
 });
+
+test('importing a LiDAR capture: the wrong kind of file is refused, the upload survives a dropped connection, the archive arrives whole', async ({ browser }) => {
+  const ada = await phone(browser, 'Ada');
+  const token = await signIn(ada);
+  await ada.page.getByTestId('new-scan').click();
+  await expect(ada.page.getByTestId('scan-brief')).toContainText('Scanned it with LiDAR already?');
+  await ada.page.getByTestId('scan-import').click();
+
+  // What to export, from which apps, and why a bare 3D model will not do.
+  const screen = ada.page.getByTestId('scan-import-screen');
+  await expect(screen).toContainText('Polycam: export "Raw data"');
+  await expect(screen).toContainText('3D Scanner App: export "All data"');
+  await expect(screen).toContainText('A 3D model on its own');
+  await expect(ada.page.getByTestId('capture-send')).toBeDisabled();
+  await ada.page.getByTestId('scan-name').fill('Garage');
+  await expect(ada.page.getByTestId('capture-send')).toBeDisabled();            // a name alone is not enough
+
+  const choose = async (file: { name: string; mimeType: string; buffer: Buffer }) => {
+    const chooser = ada.page.waitForEvent('filechooser');
+    await ada.page.getByTestId('capture-pick').click();
+    await (await chooser).setFiles(file);
+  };
+  // A 3D model is not a capture: refused in words, and it cannot be sent.
+  await choose({ name: 'garage.obj', mimeType: 'application/octet-stream', buffer: Buffer.from('v 0 0 0\n') });
+  await expect(ada.page.getByTestId('capture-problem')).toContainText('not a zip');
+  await expect(ada.page.getByTestId('capture-send')).toBeDisabled();
+
+  // The capture itself. (An empty archive padded out; what is in it is the pipeline's business, tested there.)
+  const archive = Buffer.concat([Buffer.from('PK\x05\x06'), Buffer.alloc(18), Buffer.alloc(700 * 1024, 7)]);
+  await choose({ name: 'Garage-poly.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(ada.page.getByTestId('capture-picked')).toContainText('Garage-poly.zip');
+  await expect(ada.page.getByTestId('capture-picked')).toContainText('700 KB');
+  await expect(ada.page.getByTestId('capture-problem')).toHaveCount(0);
+  await shot(ada.page, '07-import-chosen');
+
+  // The connection drops during the upload: it says so, and trying again does not make a second scan.
+  let dropped = 0;
+  await ada.page.route('**/files/**', (route) => (dropped++ < 1 ? route.abort() : route.continue()));
+  await ada.page.getByTestId('capture-send').click();
+  await expect(ada.page.getByTestId('scan-importing')).toContainText('The upload stopped', { timeout: 15_000 });
+  await expect(ada.page.getByTestId('scan-error')).toContainText('did not get through');
+  await shot(ada.page, '07-import-failed');
+  await ada.page.getByTestId('upload-retry').click();
+  await expect(ada.page.getByTestId('scan-Garage')).toContainText('Waiting to start', { timeout: 15_000 });
+
+  const mine = await (await fetch(`${API}/maps/mine`, { headers: { authorization: `Bearer ${token}` } })).json();
+  expect(mine.scans).toHaveLength(1);
+  expect(mine.scans[0].kind).toBe('import');
+  expect(mine.scans[0].status).toBe('queued');
+  const root = path.join(__dirname, 'output', 'storage', 'scans');
+  const folder = fs.readdirSync(root).map((u) => path.join(root, u, mine.scans[0].id)).find((f) => fs.existsSync(f))!;
+  expect(fs.readdirSync(folder).sort()).toEqual(['capture.zip', 'scan.json']);
+  expect(fs.readFileSync(path.join(folder, 'capture.zip')).equals(archive)).toBe(true);       // byte for byte
+  const meta = JSON.parse(fs.readFileSync(path.join(folder, 'scan.json'), 'utf8'));
+  expect(meta.kind).toBe('import');
+  expect(meta.capture).toEqual({ file: 'capture.zip', bytes: archive.length });
+  expect(meta.device.imported).toBe('Garage-poly.zip');
+  await ada.ctx.close();
+});

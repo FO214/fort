@@ -11,6 +11,8 @@ export interface Me { id: string; name: string; email: string | null }
 export type ScanStatus = 'uploading' | 'queued' | 'processing' | 'playable' | 'complete' | 'failed';
 export interface ScanInfo {
   id: string; name: string; map_id: string; status: ScanStatus;
+  /** `video`: filmed in the app. `import`: a capture from a scanning app. */
+  kind?: 'video' | 'import';
   /** What the pipeline is doing right now, in its own words, and how far through it is (0 to 1). */
   stage: string; fraction: number; error: string | null; created_at: number; updated_at: number;
 }
@@ -68,7 +70,8 @@ export const api = {
     call<MapDetail>('PATCH', `/maps/${id}`, { token, body }),
   deleteMap: (token: string, id: string) => call<{ deleted: string }>('DELETE', `/maps/${id}`, { token }),
 
-  newScan: (token: string, body: { name: string; phone_height_m: number; device: Record<string, unknown>; clips: { duration_s: number }[] }) =>
+  /** A scan is either the clips of a walk filmed in the app, or one capture exported from a scanning app. */
+  newScan: (token: string, body: { name: string; phone_height_m?: number; device: Record<string, unknown> } & ({ clips: { duration_s: number }[] } | { capture: { bytes: number } })) =>
     call<{ scan: ScanInfo; uploads: UploadLink[] }>('POST', '/scans', { token, body }),
   scanDone: (token: string, id: string) => call<{ scan: ScanInfo }>('POST', `/scans/${id}/done`, { token }),
   scan: (token: string, id: string) => call<{ scan: ScanInfo }>('GET', `/scans/${id}`, { token }),

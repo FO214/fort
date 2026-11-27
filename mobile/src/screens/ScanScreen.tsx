@@ -5,19 +5,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accessToken } from '../account/account';
 import { useLandscape } from '../game/useLandscape';
 import { useStayAwake } from '../game/useStayAwake';
+import { captureProblem, pickCapture, sizeText, uploadCapture, type ImportState, type PickedCapture } from '../scan/importCapture';
 import { CLIP_S, MAX_SCAN_S, MIN_SCAN_S, ScanRecorder, type Clip, type RecorderState } from '../scan/recorder';
 import { uploadScan, type UploadProgress, type UploadState } from '../scan/upload';
 import { useStore } from '../store';
 import { alpha, colors, radius, space } from '../theme';
 import { Button, IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
+import { Divider } from '../ui/Panel';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Screen } from '../ui/Screen';
 import { StatusChip } from '../ui/StatusChip';
 import { T } from '../ui/T';
 import { FieldMessage, TextField } from '../ui/TextField';
 
-type Step = 'brief' | 'capture' | 'upload';
+type Step = 'brief' | 'capture' | 'upload' | 'import' | 'importing';
 
 const TIPS = [
   'Walk slowly. A fast turn blurs the picture.',
@@ -67,6 +69,11 @@ export function ScanScreen() {
   const [error, setError] = useState<string | null>(null);
   const [tip, setTip] = useState(0);
 
+  // Importing a capture from a scanning app instead of filming.
+  const [picked, setPicked] = useState<PickedCapture | null>(null);
+  const [sent, setSent] = useState(0);
+  const importing = useRef<ImportState>({});
+
   const camera = useRef<CameraView | null>(null);
   const recorder = useRef<ScanRecorder | null>(null);
   const upload = useRef<UploadState>({ sent: 0 });
@@ -92,6 +99,19 @@ export function ScanScreen() {
       setError((e as Error).message);
     }
   }, [name, phoneHeight, setPhase]);
+
+  const sendCapture = useCallback(async () => {
+    if (!picked) return;
+    setStep('importing'); setError(null);
+    const token = await accessToken();
+    if (!token) { setError('You are signed out. Sign in again from My maps, then import the capture.'); return; }
+    try {
+      await uploadCapture(token, name.trim(), picked, importing.current, (done) => setSent(done));
+      setPhase('maps');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [name, picked, setPhase]);
 
   const finish = useCallback(async () => {
     const recorded = await recorder.current!.finish();
@@ -139,6 +159,72 @@ export function ScanScreen() {
             upload.current = { sent: 0 };
             setStep('capture');
           }} testID="scan-start" />
+
+        <Divider />
+        <View style={{ gap: space[2] }}>
+          <T v="overline" c={colors.textSecondary}>Scanned it with LiDAR already?</T>
+          <T v="caption" c={colors.textSecondary}>
+            A capture from a LiDAR scanning app can be imported instead. It knows the building's real size, so nothing has to be guessed.
+          </T>
+          <Button label="Import a capture" size="md" icon="map" onPress={() => { setError(null); setStep('import'); }} testID="scan-import" />
+        </View>
+      </Screen>
+    );
+  }
+
+  // ---------------------------------------------------------------- importing: choose the file
+  if (step === 'import') {
+    const problem = picked ? captureProblem(picked) : null;
+    return (
+      <Screen backdrop scroll contentStyle={{ paddingTop: space[2], paddingBottom: space[5], gap: space[4] }} testID="scan-import-screen">
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: -space[2], gap: space[1] }}>
+          <IconButton icon="back" label="Back" tone="tertiary" onPress={() => { setError(null); setStep('brief'); }} testID="back-top" />
+          <T v="headingM" accessibilityRole="header" style={{ flex: 1 }}>Import a capture</T>
+        </View>
+        <T v="body" c={colors.textSecondary}>
+          Export the capture from the scanning app as a zip that includes its pictures and where the camera was for each one.
+        </T>
+        <View style={{ gap: space[2] }}>
+          {['Polycam: export "Raw data".', '3D Scanner App: export "All data".', 'A 3D model on its own (OBJ, USDZ, PLY) will not do: the map needs the pictures to recognise the place during a match.'].map((line, i) => (
+            <View key={line} style={{ flexDirection: 'row', gap: space[2], alignItems: 'flex-start' }}>
+              <View style={{ paddingTop: 3 }}><Icon name={i < 2 ? 'check' : 'info'} size={16} color={i < 2 ? colors.brand.amber : colors.textSecondary} /></View>
+              <T v="body" style={{ flex: 1 }}>{line}</T>
+            </View>
+          ))}
+        </View>
+        <TextField label="Name of this map" value={name} onChangeText={setName} placeholder="Home, ground floor" maxLength={60} returnKeyType="done" testID="scan-name" />
+        <Button label={picked ? 'Choose a different file' : 'Choose the zip'} icon="map"
+          onPress={async () => { setError(null); try { const c = await pickCapture(); if (c) { setPicked(c); importing.current = {}; } } catch { setError('The file could not be opened.'); } }}
+          testID="capture-pick" />
+        {picked ? (
+          <View style={{ gap: space[1] }} testID="capture-picked">
+            <T v="label" numberOfLines={1}>{picked.name}</T>
+            <T v="caption" c={colors.textSecondary}>{sizeText(picked.bytes)}</T>
+          </View>
+        ) : null}
+        {problem ? <FieldMessage tone="error" text={problem} testID="capture-problem" /> : null}
+        {error ? <FieldMessage tone="error" text={error} testID="scan-error" /> : null}
+        <Button label="Upload and build the map" variant="primary" disabled={!name.trim() || !picked || !!problem}
+          onPress={() => { void sendCapture(); }} testID="capture-send" />
+      </Screen>
+    );
+  }
+
+  // ---------------------------------------------------------------- importing: sending it
+  if (step === 'importing') {
+    const total = picked?.bytes ?? 0;
+    return (
+      <Screen backdrop contentStyle={{ justifyContent: 'center', gap: space[4], flexGrow: 1 }} testID="scan-importing">
+        <T v="headingM" accessibilityRole="header">{error ? 'The upload stopped' : 'Uploading your capture'}</T>
+        <ProgressBar value={total ? sent / total : 0} height={8} accessibilityLabel="Upload progress" testID="upload-bar" />
+        <T v="body" c={colors.textSecondary} testID="upload-count">{`${sizeText(sent)} of ${sizeText(total)}`}</T>
+        {error ? (
+          <>
+            <FieldMessage tone="error" text={error} testID="scan-error" />
+            <Button label="Try again" variant="primary" icon="retry" onPress={() => { void sendCapture(); }} testID="upload-retry" />
+            <Button label="Choose a different file" onPress={() => { setError(null); setStep('import'); }} testID="upload-back" />
+          </>
+        ) : <T v="caption" c={colors.textSecondary}>Keep the app open. Building the map starts as soon as this finishes.</T>}
       </Screen>
     );
   }
