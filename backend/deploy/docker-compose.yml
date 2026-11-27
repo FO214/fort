@@ -3,6 +3,12 @@ services:
     build: ..
     restart: unless-stopped
     expose: ["8000"]
+    # Production settings (see env.example). Without the file this is a development server.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PUBLIC_URL=https://${PUBLIC_HOST}
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

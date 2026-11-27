@@ -12,12 +12,13 @@
       "supportsTablet": false,
       "bundleIdentifier": "app.loonie.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "FortIRL shows the live camera behind the HUD, so zombies appear in the room with you.",
+        "NSCameraUsageDescription": "FortIRL shows the live camera behind the HUD so zombies appear in the room with you, films a building when you scan it, and uses the picture to work out where you are inside.",
         "NSLocationWhenInUseUsageDescription": "FortIRL uses your position and heading to place you, your squad and the zombies in the building.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSMotionUsageDescription": "FortIRL uses motion to follow where your blaster points and to count your steps.",
         "NSBluetoothAlwaysUsageDescription": "FortIRL connects to your blaster over Bluetooth, so its trigger and reload work in the game."
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "app.loonie.mobile",
@@ -43,7 +44,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "FortIRL shows the live camera behind the HUD, so zombies appear in the room with you."
+          "cameraPermission": "FortIRL shows the live camera behind the HUD so zombies appear in the room with you, films a building when you scan it, and uses the picture to work out where you are inside.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [
@@ -70,7 +73,13 @@
         }
       ],
       "expo-asset",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "react-native-ble-plx",
         {
@@ -78,7 +87,9 @@
           "neverForLocation": true,
           "bluetoothAlwaysPermission": "FortIRL connects to your blaster over Bluetooth, so its trigger and reload work in the game."
         }
-      ]
+      ],
+      "expo-apple-authentication",
+      "expo-dev-client"
     ]
   }
 }

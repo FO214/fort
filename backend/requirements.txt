@@ -6,3 +6,5 @@ pyjwt[crypto]==2.15.1
 # Production only: the Supabase project's database and file storage.
 asyncpg==0.32.0
 supabase==2.34.1
+# Only used with PIPELINE=modal, to start the mapping job.
+modal==1.6.4
