@@ -15,7 +15,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import TypeAdapter, ValidationError
 
 from . import models as m
-from .mapdata import available_maps, load_map, map_choices
+from .api import Context, build_router
+from .auth import AuthError
+from .config import Config
+from .mapdata import builtin_maps, load_map, map_choices
+from .store import PgStore
 from .mission import Tuning
 from .room import GameError, Player, Room, RoomManager
 
@@ -102,19 +106,25 @@ class Hub:
 
 
 hub = Hub()
+# Accounts, saved maps, storage and the pipeline. Tests replace this with their own.
+ctx = Context.from_config(Config.from_env())
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
     hub.start()
+    if ctx.cfg.database_url:
+        ctx.store = await PgStore.connect(ctx.cfg.database_url)
     try:
         yield
     finally:
         await hub.stop()
+        await ctx.store.close()
 
 
 app = FastAPI(title="loonie", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(build_router(lambda: ctx))
 
 
 @app.get("/health")
@@ -138,7 +148,7 @@ async def classes() -> dict[str, Any]:
 
 @app.get("/maps")
 async def maps() -> dict[str, Any]:
-    return {mid: load_map(mid).public() for mid in available_maps()}
+    return {mid: load_map(mid).public() for mid in builtin_maps()}
 
 
 @app.websocket("/ws")
@@ -155,6 +165,17 @@ async def ws_endpoint(ws: WebSocket) -> None:
                                 "detail": e.errors(include_url=False, include_input=False)[:3]})
             await ws.close()
             return
+
+        # A phone that is signed in says so, and gets its own saved maps in the lobby.
+        user_id: Optional[str] = None
+        token = getattr(first, "auth", None)
+        if token:
+            try:
+                user_id = ctx.auth.verify(token).id
+            except AuthError as e:
+                await hub.send(ws, {"t": "error", "msg": str(e), "detail": "auth"})
+                await ws.close()
+                return
 
         try:
             if isinstance(first, m.Create):
@@ -176,17 +197,20 @@ async def ws_endpoint(ws: WebSocket) -> None:
             await ws.close()
             return
 
+        if user_id:
+            player.user_id = user_id
         player.connected = True
         hub.attach(room.code, player.id, ws)
+        mine = await ctx.playable_maps(player.user_id) if player.user_id else []
         await hub.send(ws, {"t": "welcome", "player_id": player.id, "token": player.token,
                             "code": room.code, "host_id": room.host_id,
                             "classes": classes_payload(), "map": room.map.public(),
-                            "maps": map_choices()})
+                            "maps": map_choices() + mine})
         await hub.broadcast(room.code, room.lobby_state())
         now = time.time()
         if room.phase == "playing":
             # A phone that dropped mid-mission picks the mission back up.
-            await hub.send(ws, room.started_event(now))
+            await hub.send(ws, _with_loc(room, room.started_event(now)))
             await hub.send(ws, room.snapshot(now))
         elif room.phase == "ended" and room.ended:
             await hub.send(ws, room.ended)
@@ -226,6 +250,15 @@ def _same_token(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+def _with_loc(room: Room, started: dict[str, Any]) -> dict[str, Any]:
+    """On a scanned map, tell the phones where to send camera frames to be
+    placed on it (docs/protocols.md, section 4)."""
+    if room.map.kind != "scan":
+        return started
+    grant = ctx.loc_grant(room.map.id)
+    return {**started, "loc": grant} if grant else started
+
+
 async def handle(room: Room, p: Player, msg: Any, now: float, ws: WebSocket) -> None:
     code = room.code
     if isinstance(msg, m.Pos):
@@ -242,15 +275,25 @@ async def handle(room: Room, p: Player, msg: Any, now: float, ws: WebSocket) -> 
         room.set_class(p.id, msg.cls)
         await hub.broadcast(code, room.lobby_state())
     elif isinstance(msg, m.SetMap):
+        if msg.map not in builtin_maps():
+            # One of the host's own saved maps: fetch it before the room asks for it by id.
+            try:
+                await ctx.load_saved_map(msg.map, p.user_id if p.id == room.host_id else None)
+            except LookupError:
+                raise GameError("Unknown map") from None
+            except ValueError as e:
+                raise GameError(f"That map cannot be played: {e}") from None
         room.set_map(p.id, msg.map)
         await hub.broadcast(code, room.lobby_state())
     elif isinstance(msg, m.SetMode):
         room.set_mode(p.id, msg.mode)
         await hub.broadcast(code, room.lobby_state())
     elif isinstance(msg, m.Start):
-        started = room.start(p.id, now, msg.lat, msg.lon)
+        # A scanned map is never pinned to the host's GPS: players are placed by camera.
+        scanned = room.map.kind == "scan"
+        started = room.start(p.id, now, None if scanned else msg.lat, None if scanned else msg.lon)
         await hub.broadcast(code, room.lobby_state())
-        await hub.broadcast(code, started)
+        await hub.broadcast(code, _with_loc(room, started))
         await hub.broadcast(code, room.snapshot(now))
     elif isinstance(msg, m.Reload):
         for e in room.reload(p.id, now):

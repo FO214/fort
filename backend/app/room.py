@@ -37,6 +37,7 @@ class Player:
     id: str
     name: str
     token: str
+    user_id: Optional[str] = None        # the signed-in account, if the phone sent one
     cls: str = DEFAULT_CLASS
     ready: bool = False
     connected: bool = True

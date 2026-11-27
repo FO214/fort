@@ -1,13 +1,17 @@
 """Map files. A map is a flat plane in metres plus the things placed on it:
 where the squad starts, where the helicopter is, and where zombies come from.
 
-Two kinds of map share one file format:
+Three kinds of map share one file format:
 
 * The open arena: no walls, no fixed place in the world. Zombies spawn in a
   ring around the squad and walk in straight lines.
-* A building: an outline and walls in metres, a corridor graph for zombies
-  to follow, fixed spawn points, and an origin that pins it to real
-  latitude/longitude.
+* A building drawn by hand: an outline and walls in metres, a corridor graph
+  for zombies to follow, fixed spawn points, and an origin that pins it to
+  real latitude/longitude.
+* A scanned building (`kind: "scan"`): the same, but produced by the mapping
+  pipeline from a player's video, saved to their account, and never pinned to
+  latitude/longitude. Players are placed on it by their camera, not by GPS.
+  See docs/protocols.md, section 3.
 
 Map file keys (all distances in metres, x right and y up):
 
@@ -20,8 +24,11 @@ Map file keys (all distances in metres, x right and y up):
     walls               [[x1, y1, x2, y2], ...] things zombies cannot walk through
     labels              [{"text", "x", "y"}, ...] room names, for drawing
     graph               {"nodes": {name: [x, y]}, "edges": [[a, b], ...]}
-    spawn               {"mode": "ring" | "points", "min_m", "max_m"}
+    spawn               {"mode": "ring" | "points", "min_m", "max_m", "hidden"}
+                        hidden: prefer spawn points no player can see
     spawn_points        [[x, y], ...] used when mode is "points"
+    kind                "gps" (the default) or "scan"
+    doors               [[x1, y1, x2, y2], ...] openings, for drawing only
 """
 from __future__ import annotations
 
@@ -64,6 +71,9 @@ class MapData:
     walls: list[tuple[float, float, float, float]] = field(default_factory=list)
     labels: list[dict[str, Any]] = field(default_factory=list)
     graph: Optional[dict[str, Any]] = None
+    kind: str = "gps"                        # gps: placed by GPS · scan: placed by camera
+    doors: list[tuple[float, float, float, float]] = field(default_factory=list)
+    spawn_hidden: bool = False               # prefer spawn points out of every player's sight
     nav: Optional[Nav] = field(default=None, compare=False, repr=False)
 
     # ---- construction ----------------------------------------------------
@@ -93,6 +103,9 @@ class MapData:
             walls=walls,
             labels=[{"text": str(lb["text"]), "x": float(lb["x"]), "y": float(lb["y"])} for lb in d.get("labels", [])],
             graph=graph,
+            kind="scan" if d.get("kind") == "scan" else "gps",
+            doors=[(float(w[0]), float(w[1]), float(w[2]), float(w[3])) for w in d.get("doors", [])],
+            spawn_hidden=bool(sp.get("hidden", False)),
             nav=nav,
         )
 
@@ -115,6 +128,8 @@ class MapData:
             "outline": [list(p) for p in self.outline],
             "walls": [list(w) for w in self.walls],
             "labels": self.labels,
+            "kind": self.kind,
+            "doors": [list(w) for w in self.doors],
         }
 
     # ---- coordinates -------------------------------------------------------
@@ -143,6 +158,10 @@ class MapData:
 
         if self.spawn_mode == "points" and self.spawn_points:
             far_enough = [p for p in self.spawn_points if clearance(p) >= self.spawn_min_m]
+            if self.spawn_hidden and self.nav:
+                # A zombie should come round a corner, not pop up in plain view.
+                unseen = [p for p in far_enough if not any(self.nav.clear(p, q) for q in players)]
+                far_enough = unseen or far_enough
             if far_enough:
                 # Prefer the nearer half (by corridor, not through walls) so
                 # zombies do not spend the whole wave walking in.
@@ -183,10 +202,108 @@ def load_map(map_id: str) -> MapData:
     return _cache[map_id]
 
 
+def builtin_maps() -> list[str]:
+    """The maps that ship with the server, open to everyone."""
+    return sorted(p.stem for p in MAPS_DIR.glob("*.json"))
+
+
 def available_maps() -> list[str]:
-    return sorted(set(p.stem for p in MAPS_DIR.glob("*.json")) | set(_cache))
+    return sorted(set(builtin_maps()) | set(_cache))
 
 
 def map_choices() -> list[dict[str, str]]:
-    """Id and display name of every map, for the lobby's picker."""
-    return [{"id": mid, "name": load_map(mid).name} for mid in available_maps()]
+    """Id and display name of every built-in map, for the lobby's picker.
+    A player's own saved maps are added by the caller, who knows who is asking."""
+    return [{"id": mid, "name": load_map(mid).name, "kind": load_map(mid).kind} for mid in builtin_maps()]
+
+
+MAX_GRAPH_NODES = 160
+_SAVED_LIMIT = 64
+_saved_order: list[str] = []
+
+
+def register_map(d: dict[str, Any]) -> MapData:
+    """Make a saved map loadable by id, like a built-in one, for the rooms
+    that play on it. Raises ValueError if the map is not sound."""
+    problems = scan_map_problems(d)
+    if problems:
+        raise ValueError("; ".join(problems))
+    m = MapData.from_dict(d)
+    if m.id in builtin_maps():
+        raise ValueError("a saved map cannot take a built-in map's id")
+    _cache[m.id] = m
+    if m.id in _saved_order:
+        _saved_order.remove(m.id)
+    _saved_order.append(m.id)
+    while len(_saved_order) > _SAVED_LIMIT:               # an old one is simply loaded again when next picked
+        _cache.pop(_saved_order.pop(0), None)
+    return m
+
+
+def scan_map_problems(d: dict[str, Any]) -> list[str]:
+    """Everything wrong with a scanned map, by the rules in docs/protocols.md
+    section 3. An empty list means the game can be played on it."""
+    try:
+        m = MapData.from_dict(d)
+    except (KeyError, TypeError, ValueError, IndexError) as e:
+        return [f"not a map: {e}"]
+    out: list[str] = []
+    nav = m.nav
+    if nav is None or not nav.nodes:
+        return ["no walls or no routes: nothing for zombies to follow"]
+    if len(nav.nodes) > MAX_GRAPH_NODES:
+        out.append(f"{len(nav.nodes)} route nodes; at most {MAX_GRAPH_NODES}")
+    first = next(iter(nav.nodes))
+    if any(n != first and n not in nav.next_hop[first] for n in nav.nodes):
+        out.append("the routes are not all connected")
+
+    def reachable(p: Point) -> bool:
+        return any(nav.clear(p, n) for n in nav.nodes.values())
+
+    if not reachable(m.start):
+        out.append("the start cannot reach any route")
+    if not reachable((m.helicopter.x, m.helicopter.y)):
+        out.append("the extraction point cannot reach any route")
+    stranded = sum(1 for p in m.spawn_points if not reachable(p))
+    if stranded:
+        out.append(f"{stranded} spawn points cannot reach any route")
+    if not m.spawn_points:
+        out.append("no spawn points")
+    if m.origin is not None:
+        out.append("a scanned map must not be pinned to latitude and longitude")
+    return out
+
+
+def rescale_map(d: dict[str, Any], k: float) -> dict[str, Any]:
+    """The same map with every distance multiplied by `k`: the fix for a scan
+    whose real-world scale came out a little wrong."""
+    def pt(p: Any) -> list[float]:
+        return [round(float(p[0]) * k, 3), round(float(p[1]) * k, 3)]
+
+    def seg(w: Any) -> list[float]:
+        return [round(float(v) * k, 3) for v in w[:4]]
+
+    out = json.loads(json.dumps(d))
+    out["start"] = pt(d["start"])
+    h = dict(d["helicopter"])
+    h["x"], h["y"] = round(float(h["x"]) * k, 3), round(float(h["y"]) * k, 3)
+    out["helicopter"] = h
+    for key in ("outline", "spawn_points"):
+        out[key] = [pt(p) for p in d.get(key, [])]
+    for key in ("walls", "doors"):
+        out[key] = [seg(w) for w in d.get(key, [])]
+    out["labels"] = [{**lb, "x": round(float(lb["x"]) * k, 3), "y": round(float(lb["y"]) * k, 3)} for lb in d.get("labels", [])]
+    if d.get("graph"):
+        out["graph"] = {"nodes": {n: pt(p) for n, p in d["graph"].get("nodes", {}).items()}, "edges": d["graph"].get("edges", [])}
+    if isinstance(d.get("loc"), dict):
+        out["loc"] = {**d["loc"], "scale": round(float(d["loc"].get("scale", 1.0)) * k, 6)}
+    if isinstance(d.get("stats"), dict):
+        s = dict(d["stats"])
+        if "area_m2" in s:
+            s["area_m2"] = round(float(s["area_m2"]) * k * k, 1)
+        if "path_m" in s:
+            s["path_m"] = round(float(s["path_m"]) * k, 1)
+        s["scale_source"] = "measured by the player"
+        s["scale_confidence"] = 1.0
+        out["stats"] = s
+    return out

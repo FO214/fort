@@ -66,12 +66,16 @@ class Create(BaseModel):
     t: Literal["create"]
     name: str = Field(min_length=1, max_length=20)
     settings: Settings = Settings()
+    # The signed-in account's access token, if there is one. With it the
+    # player's own saved maps are offered in the lobby.
+    auth: Optional[str] = Field(None, max_length=4096)
 
 
 class Join(BaseModel):
     t: Literal["join"]
     code: str = Field(min_length=4, max_length=4)
     name: str = Field(min_length=1, max_length=20)
+    auth: Optional[str] = Field(None, max_length=4096)
 
 
 class Resume(BaseModel):
