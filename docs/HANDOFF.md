@@ -22,7 +22,8 @@ mobile/src/account/   sign-in (Supabase, or by name on a development server) and
 mobile/src/ui/SquadLayer.tsx   name tags over squadmates, a tracer for every shot
 backend/app/api.py    HTTP: account, scans, saved maps, the pipeline's reports
 backend/app/{auth,store,storage,pipeline,config}.py   who is signed in; Postgres; files; starting the pipeline; settings
-pipeline/fortmap/     scan -> map.json + loc.npz (+ splat on a GPU); the positioning service; storage; the per-scan job
+pipeline/fortmap/     scan (filmed clips, or an imported LiDAR capture) -> map.json + loc.npz (+ splat on a GPU);
+                      the positioning service; storage; the per-scan job; the local worker
 pipeline/modal_app.py the Modal deployment (never deployed)
 pipeline/synth/       generates two test buildings with scans and ground truth
 supabase/migrations/  tables, row security, the storage bucket
@@ -78,6 +79,20 @@ GPU were available. Everything was tested one layer in from each of those.
   walker sweeps the camera 20 degrees either side as they go. Moving
   smoothly at the pace of the steps instead of in strides, and working the
   direction of travel out from successive fixes, would shrink both.
+- **The reconstruction does not come out the same twice.** COLMAP on several
+  threads is not deterministic, and a cached build hides it: three faults in
+  this work were only found by generating the test data afresh and building
+  from nothing. If a pipeline test fails after a rebuild, look at the map
+  (`python -m tools.compare`) before the bar. `pipeline/README.md`, "Known
+  limits", says what each safeguard is for and what it costs.
+- **Frames beside a weak place in the reconstruction are thrown away on
+  purpose** (`pipeline/fortmap/sfm.py`, `drop_strays`). The office scan loses
+  57 of 323 frames that way, and a phone looking into the affected room gets
+  no answer. Before the rule it got a confident answer a metre out.
+- **A LiDAR import has never seen a real export.** `pipeline/fortmap/importers.py`
+  reads Polycam's raw data and 3D Scanner App's all-data layouts as publicly
+  described, and is tested with captures its own tests write. The first real
+  zip is the real test; keep it.
 - **A resized map is not rebuilt.** The positioning database stays in the
   scan's own metres; the server tells phones the factor (`loc.scale`) and
   they convert. See protocols section 4, "Whose metres".
