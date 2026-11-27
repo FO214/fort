@@ -65,6 +65,23 @@ python3 -m venv .venv
 .venv/bin/python -m fortmap.serve --maps data/maps --port 8100
 ```
 
+To have the game server build maps on this machine (development, and the
+app's whole-system test), start the server with
+
+```bash
+PIPELINE=local LOCAL_PIPELINE_CMD="$PWD/.venv/bin/python $PWD/worker.py" \
+LOC_URL=http://<this-machine>:8100 ../backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000   # run from ../backend
+# and the localisation service where it can see the server's storage folder:
+.venv/bin/python -m fortmap.serve --maps data/served --storage-root ../backend/var/storage --port 8100
+```
+
+When a scan finishes uploading the server runs `worker.py` with the scan as
+its argument. The worker reads the scan from the server's storage folder,
+builds the map, writes the results back there and reports progress to the
+server. The service finds the new map in the same folder the first time a
+phone asks about it. With no GPU the worker reports that there is no 3D
+model; the map is playable all the same.
+
 `fortmap.run` prints the time each stage took and writes `map.json`,
 `loc.npz`, `preview.png` and `report.json` to the output folder. Add
 `--reuse` to skip the slow stages when the work folder already holds a
@@ -116,6 +133,15 @@ is written at the top of `synth/generate.cjs` and inside `truth.json`.
 .venv/bin/python -m tools.compare       # draws data/<building>/out/compare.png: the map over the true walls
 ```
 
+For the app's end-to-end tests (`../mobile/e2e/positioning.spec.ts` and
+`system.spec.ts`):
+
+```bash
+node synth/dense_walk.cjs                    # the house's second walk as a film: a frame every 0.2 s
+.venv/bin/python -m tools.app_fixture        # the map, and that walk in the map's coordinates, into ../mobile/e2e/output/positioning
+.venv/bin/python -m tools.plot_walk          # afterwards: draws the walk the app believed over the true one
+```
+
 The first test run builds three maps with the real pipeline (about four
 minutes each on four cores). The reconstruction is cached under
 `data/<building>/out*/work`, so later runs take about a minute.
@@ -148,9 +174,10 @@ minutes each on four cores). The reconstruction is cached under
 * **LiDAR.** `scan.json` records whether the phone has it; nothing uses it.
 * **More than one floor, ramps and stairs.** The level stage assumes one
   flat floor.
-* **The hook receiver.** `POST /hooks/pipeline` is exercised against a
-  pretend server in the tests; the real game server's handler did not exist
-  when this was written.
+* **The hook receiver** is exercised here against a pretend server. The real
+  game server's handler has its own tests, and the two meet in the app's
+  whole-system test (`mobile/e2e/system.spec.ts`), which uploads a scan to a
+  real server that runs `worker.py`.
 
 ## Known limits and choices worth knowing
 
@@ -171,8 +198,19 @@ minutes each on four cores). The reconstruction is cached under
   a few dozen users; a lookup table would be needed beyond that.
 * `loc.scale` in `map.json` is read as "the map was stretched by this factor
   after it was built": landmark positions are multiplied by it on loading.
-* On Modal the localisation endpoint requires `Authorization: Bearer
-  <token>` only if the secret also defines `LOCALIZE_TOKEN`.
+  In practice the file the service holds is the one the pipeline wrote
+  (scale 1): when an owner resizes a map the game server keeps the new size
+  to itself and tells each phone the factor, and the phone converts
+  (docs/protocols.md, section 4, "Whose metres").
+* The localisation service takes only the game server's passes when it is
+  given the secret they are signed with (`LOC_TOKEN_SECRET`, in the Modal
+  secret or the environment): a pass names one map and expires. Without the
+  secret it answers anyone who can reach it.
+* A phone rarely knows its camera's field of view. When a question comes
+  without one, the service starts from the scan's own framing, tries wider
+  and narrower, tunes the best on the matches, and says in its answer what
+  it used (`fov_h_deg`). Tested by cropping the held-out frames, as a longer
+  lens would: see `test_an_untold_field_of_view_is_worked_out`.
 
 ## Licences of the main dependencies
 
@@ -201,6 +239,7 @@ modal secret create fortirl \
     SUPABASE_SERVICE_KEY=... \
     SUPABASE_BUCKET=fortirl \
     PIPELINE_HOOK_SECRET=the-same-secret-the-game-server-has \
+    LOC_TOKEN_SECRET=the-same-positioning-secret-the-game-server-has \
     SERVER_URL=https://your-game-server.example
 modal deploy pipeline/modal_app.py            # run from the repository root
 ```
