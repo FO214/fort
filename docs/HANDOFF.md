@@ -68,14 +68,16 @@ GPU were available. Everything was tested one layer in from each of those.
 - **Stills are taken with `takePictureAsync` once a second** (`mobile/src/loc/camera.tsx`).
   If that stutters or clicks on a phone, the fix is a frame-grabbing camera
   library, behind the same `grabFrame()`.
-- **Between camera fixes the phone assumes you walk the way the blaster
-  points** (`mobile/src/game/position.ts`): each step moves the player along
-  the heading. Walking one way while aiming another drifts sideways until
-  the next fix, about a second later. In the positioning test the walker
-  sweeps the camera 20 degrees either side as they go, and that sideways
-  drift is most of the 0.3 m median error; the service's own answers are
-  within centimetres. Working the direction of travel out from successive
-  fixes would remove most of it.
+- **What limits positioning is the walking between fixes, not the fixes.**
+  The service's answers are within centimetres on the test building; the
+  app's median error over a walk is about 0.3 m. Measured on that walk, it
+  splits into two parts of similar size (`mobile/src/game/position.ts`):
+  the estimate trails the walker by about 0.16 m, because a step is only
+  counted once it has been taken; and it wanders about 0.13 m to either
+  side, because each step is laid along the way the blaster points, and the
+  walker sweeps the camera 20 degrees either side as they go. Moving
+  smoothly at the pace of the steps instead of in strides, and working the
+  direction of travel out from successive fixes, would shrink both.
 - **A resized map is not rebuilt.** The positioning database stays in the
   scan's own metres; the server tells phones the factor (`loc.scale`) and
   they convert. See protocols section 4, "Whose metres".
