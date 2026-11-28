@@ -49,10 +49,10 @@
    ]
   },
   "barrel_shroud": {
-   "volume_cm3": 114.2,
+   "volume_cm3": 115.4,
    "on_the_bed_mm": [
     36.0,
-    45.5,
+    45.8,
     167.0
    ]
   },
@@ -96,12 +96,28 @@
     28.8
    ]
   },
-  "stand": {
-   "volume_cm3": 64.8,
+  "stand_head": {
+   "volume_cm3": 6.8,
    "on_the_bed_mm": [
-    88.0,
-    111.2,
-    30.0
+    23.3,
+    11.2,
+    38.0
+   ]
+  },
+  "stand_leg_R": {
+   "volume_cm3": 6.1,
+   "on_the_bed_mm": [
+    15.0,
+    123.1,
+    6.0
+   ]
+  },
+  "stand_leg_L": {
+   "volume_cm3": 6.1,
+   "on_the_bed_mm": [
+    15.0,
+    123.1,
+    6.0
    ]
   }
  },
@@ -125,26 +141,50 @@
   "jaw_at_95mm_hits_body_mm3": 0.0,
   "jaw_at_95mm_leg_in_guide_mm": 39.0,
   "phone_hits_clamp_mm3": 0.0,
-  "stand_home_hits_shroud_mm3": 0.0,
-  "stand_home_hits_muzzle_or_body_mm3": 0.0,
-  "stand_sliding_past_the_muzzle_hits_it_mm3": 0.0,
+  "stand_head_home_hits_gun_mm3": 0.0,
+  "stand_legs_down_hit_gun_or_head_mm3": 0.0,
+  "stand_legs_folded_hit_gun_or_head_mm3": 0.0,
+  "stand_legs_swinging_hit_gun_or_head_mm3": 0.0,
+  "stand_legs_hit_each_other_mm3": 0.0,
+  "stand_screws_hit_legs_mm3": 0.0,
+  "stand_open_click_is_at_deg_from_open": 12.9,
+  "stand_open_click_pin_on_tooth_mm3": 5.6,
+  "stand_open_click_reach_mm": 0.6,
+  "stand_folding_leg_passes_behind_muzzle_cap_by_mm": 0.8,
+  "stand_folded_clip_leg_on_ridge_mm3": 15.05,
+  "stand_folded_clip_reach_mm": 0.8,
+  "stand_leg_stops_folding_at_deg": 90.2,
+  "stand_sliding_off_legs_down_hits_muzzle_mm3": 0.0,
+  "stand_sliding_off_legs_folded_hits_muzzle_mm3": 345.3,
   "stand_catch_bites_when_1mm_out_mm3": 1.12,
   "stand_pushed_past_its_stop_by_1mm_mm3": 37.23,
   "stand_catch_bite_mm": 0.65,
   "stand_feet_y_mm": -103.0,
   "lowest_point_of_the_gun_without_it_y_mm": -103.12,
-  "stand_feet_apart_mm": 88.0,
-  "stand_to_grip_foot_mm": 394.0,
-  "weight_with_phone_g_roughly": 867.0,
-  "centre_of_weight_x_mm": 316.0,
+  "stand_feet_apart_mm": 111.0,
+  "stand_foot_size_mm": [
+   9.2,
+   6.6
+  ],
+  "stand_to_grip_foot_mm": 425.0,
+  "stand_folded_width_mm": 35.1,
+  "barrel_width_mm": 36.0,
+  "stand_folded_hangs_below_barrel_mm": 16.0,
+  "stand_folded_reaches_back_to_x_mm": 467.0,
+  "handguard_front_x_mm": 470.0,
+  "stand_folded_legs_gap_to_barrel_mm": 1.1,
+  "stand_open_width_mm": 111.0,
+  "weight_with_phone_g_roughly": 842.0,
+  "stand_weight_g_roughly": 19.0,
+  "centre_of_weight_x_mm": 309.0,
   "grip_foot_x_mm": [
    149.4,
    195.8
   ],
-  "share_of_weight_on_the_stand": 0.36,
-  "centre_of_weight_above_the_table_mm": 137.0,
+  "share_of_weight_on_the_stand": 0.32,
+  "centre_of_weight_above_the_table_mm": 140.0,
   "centre_of_weight_off_centre_mm": -0.1,
-  "leans_this_far_sideways_before_falling_deg": 10.0,
+  "leans_this_far_sideways_before_falling_deg": 11.0,
   "trigger_magnet_to_sensor_rest_mm": 11.4,
   "trigger_magnet_to_sensor_pulled_mm": 4.6,
   "magazine_magnet_to_sensor_rest_mm": 14.9,
@@ -414,7 +454,7 @@
   "stand": {
    "x": [
     552.0,
-    582.0
+    590.0
    ],
    "rail_x": [
     550.0,
@@ -423,9 +463,25 @@
    "rail_y": 3.5,
    "catch_x": 556.0,
    "foot_y": -103,
-   "spread": 44.0,
+   "foot_x": 598.05984079028,
+   "foot_z": 55.5,
    "top_y": 8.5,
-   "grip_foot_x": 172.60000000000002
+   "grip_foot_x": 172.60000000000002,
+   "hinge": [
+    584.5,
+    4.0,
+    10.0
+   ],
+   "splay": 20.0,
+   "down": -8.0,
+   "up": 90.0,
+   "pin_r": 6.0,
+   "leg_t": 6.15,
+   "keeper_x": [
+    484.0,
+    494.0
+   ],
+   "head_bottom": -3.0
   }
  }
 }

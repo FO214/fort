@@ -1,47 +1,76 @@
-# FortIRL blaster, version 0.5
+# FortIRL blaster, version 0.6
 
 A rifle-shaped shell for the phone, 620 mm long, in twelve printed parts: a
 full stock, a receiver with the grip, trigger and magazine, a handguard, and
 a round barrel shroud with an orange muzzle. The phone sits across the top in
 a two-jaw clamp that adjusts to its width. The trigger and the magazine each
 carry a small magnet; two sensors and one small board inside tell the app
-when you fire and reload. A thirteenth part, a stand, slides onto a rail
-under the front of the barrel so the gun can be stood on a table.
+when you fire and reload. Three more small parts make a folding stand (two
+thin legs, like a bipod) that slides onto a rail under the front of the
+barrel: legs down, the gun stands on a table; legs up, they lie flat under
+the barrel for carrying.
 
 **This is an early version. It has not been printed.** The files are valid
 solids and the parts do not collide in the model, but fits, spring feel, the
 grip in a real hand and the phone clamp can only be proven by printing it.
 Expect to change a few numbers after the first print.
 
-## What changed from version 0.4: a stand
+## What changed from version 0.4: a folding stand
 
-- **A stand that slides on and off** (`stand.stl`). Seen from the front it
-  is an A, 110 mm tall, with two feet 88 mm apart. Its feet are on the same
+Version 0.5 had a one-piece stand shaped like an A. It was bulky and could
+not fold. Version 0.6 replaces it with this one.
+
+- **Two thin legs under the front of the barrel.** Three printed parts
+  (`stand_head`, `stand_leg_L`, `stand_leg_R`) and four screws, about 19 g
+  together. The legs are 8 mm wide and 6 mm thick. Print them in black.
+- **Legs down, the gun stands.** The feet are 111 mm apart, on the same
   plane as the foot of the grip, so the gun sits level on a table on those
   two things, barrel parallel to the table, stock and magazine clear of it.
-  About a third of the gun's weight (with a phone on it) rests on the stand.
-  With the phone up top the weight sits 137 mm above the table, and the
-  model says the gun can lean about 10 degrees to either side before it
-  falls over: fine on a table, not proof against a knock. The narrow foot
-  of the grip is what limits it. Wider feet help a little (`FOOT_SPREAD`).
-- **How it goes on.** Under the front of the barrel shroud there is now a
-  short dovetail rail (24 mm long, 14 mm wide at the bottom), printed as
-  part of the shroud. The stand's slot is the rail's own shape. Slide it on
-  from the muzzle end: it passes under the muzzle cap, stops against the
-  rail's sloped front end, and a spring leaf in the floor of its slot
-  clicks into a groove under the rail. A firm pull forwards brings it off.
-  There are no screws and no loose pieces.
+  About a third of the gun's weight (with a phone on it) rests on the
+  stand. The model says it can lean about 11 degrees to either side before
+  it falls over: fine on a table, not proof against a knock. The legs lean
+  8 degrees forward, so the weight of the gun pushes each one against its
+  stop instead of folding it.
+- **Legs up, it carries.** Each leg swings 98 degrees back, towards the
+  magazine, and lies along the underside of the barrel, 1.1 mm from it.
+  Folded, the stand is 35 mm wide (the barrel is 36) and hangs 16 mm below
+  the barrel. The tips of the legs tuck 3 mm under the bevel at the front of
+  the handguard.
+- **Why it folds narrow.** The sides of the stand's head slope 20 degrees,
+  and each leg turns on a screw that is square to its side. Swung down, the
+  legs lean outwards; swung back, they lie parallel, one each side of the
+  rail. The screw heads are sunk into the legs, so they add no width.
+- **It clicks open.** A second screw, 6 mm behind each pivot, rides in a
+  curved slot in the leg. The ends of the slot are how far the leg can
+  swing. A spring finger along the back edge of the leg carries a tooth: as
+  the leg comes down the screw pushes past the tooth (the finger bends
+  0.6 mm) and the leg is held open. A firm push folds it again.
+- **It clicks shut.** Under the barrel, just ahead of the handguard, are two
+  small fins, printed as part of the shroud. As a leg folds up, its far end
+  springs 0.8 mm sideways over a ridge at the bottom of a fin and then sits
+  between that ridge and a shoulder above it. The leg itself is the spring.
+- **On and off, as before.** Under the front of the barrel shroud is a short
+  dovetail rail (24 mm long, 14 mm wide at the bottom), printed as part of
+  the shroud. With the legs down, slide the stand on from the muzzle end:
+  it passes under the muzzle cap, stops against the rail's sloped front
+  end, and a spring leaf in the floor of its slot clicks into a groove
+  under the rail. A firm pull forwards brings it off. **With the legs
+  folded it cannot slide off**: the muzzle cap is in the way. That is on
+  purpose, so it cannot work loose while you run with it. To take it off,
+  put the legs down first.
+- **What stays on the gun** when the stand is off: the rail and the two
+  fins.
 - **The barrel shroud can no longer turn.** It used to be free to rotate in
   its socket, which did not matter when nothing hung from it. Now a bar
   across the back of the socket sits in a slot across the shroud's root.
   The bar is off-centre, so the shroud only goes in with the rail
   underneath. **This changes the shroud and both handguard pieces**: a
-  version 0.4 shroud or handguard will not fit a version 0.5 one.
+  version 0.4 shroud or handguard will not fit a newer one.
 - The shroud has no vent slot straight underneath any more: the rail is
   there.
-- The spring leaf bends within the layers of the print, not across them
-  (the stand prints on its back, and the leaf runs across the slot), so it
-  should not split along layer lines. It moves 0.65 mm.
+- Every spring in the stand (the leaf in the head, the finger on each leg)
+  bends within the layers of the print, not across them, so it should not
+  split along layer lines.
 
 ## What changed from version 0.3
 
@@ -73,7 +102,7 @@ Expect to change a few numbers after the first print.
 ## What is in here
 
 ```
-print/*.stl        thirteen parts, already turned the way they should sit on the printer
+print/*.stl        fifteen parts, already turned the way they should sit on the printer
 renders/*.png      pictures of the assembled gun, both sides, the grip, the inside,
                    where each piece of hardware goes, the stand, and the print layout
 blaster.step       the same parts as solids, for opening in real CAD
@@ -92,13 +121,14 @@ report.json        the checks the build ran: collisions, magnet distances, sizes
 | body_B_stock | 133 x 86 x 18 | |
 | body_A_handguard | 148 x 58 x 19 | |
 | body_B_handguard | 132 x 54 x 19 | |
-| barrel_shroud | 36 x 46 x 167 | stands on its front end; needs 170 mm of height. The rail is on its side as it prints; its sloped end is what lets it print without supports |
+| barrel_shroud | 36 x 46 x 167 | stands on its front end; needs 170 mm of height. The rail and the two fins are on its side as it prints; their sloped ends are what let them print without supports |
 | muzzle | 42 x 42 x 34 | stands on its front face; print in orange |
 | magazine | 52 x 27 x 108 | stands on its base plate |
 | clamp_base | 43 x 90 x 52 | the bottom jaw |
 | clamp_jaw | 81 x 122 x 29 | the top jaw, on its back |
 | trigger | 28 x 51 x 8 | |
-| stand | 88 x 111 x 30 | on its back; 65 cm3, about 36 g at 15% infill. Use 4 walls: the legs carry the gun |
+| stand_head | 23 x 11 x 38 | stands on its back face. Print it solid (100% infill): it is small and holds four screws |
+| stand_leg_R, stand_leg_L | 15 x 123 x 6 each | flat, the face that meets the head on the bed. Print them solid, in black. PETG is best: each has a spring finger |
 
 - Needs a 220 x 220 mm bed or bigger.
 - **The six body pieces print with their inside face on the bed and their
@@ -137,6 +167,7 @@ overlaps hold one section to the next.
 - 9 x M3 x 20 screws (stock and grip)
 - 18 x M3 x 25 screws (receiver and handguard, the trigger pivot, the magazine stop)
 - 4 x M3 x 12 screws (bottom jaw of the phone clamp, two from each side)
+- 4 x M3 x 10 button-head screws (the stand's legs). Button heads are low and wide: 1.65 mm tall, 5.7 mm across
 - 2 x disc magnets, 3 mm across and 2 mm thick
 - 1 x spring from a ballpoint pen, cut to about 20 mm
 - 2 x small rubber bands (they pull the top jaw down onto the phone)
@@ -162,6 +193,8 @@ The screws cut their own thread in the plastic: the holes in side B are
 9. Push the orange muzzle onto the front of the shroud. A drop of glue if it is loose.
 10. Sit the bottom jaw over the top rail like a saddle, behind the cable slot, so its holes line up with the two small holes on each side of the body, and screw it in from both sides.
 11. Slide the top jaw's two legs down into the square guides on the bottom jaw. Loop a rubber band on each side, from the peg on the top jaw to the peg on the bottom jaw.
+12. The stand. Hold a leg against a sloping side of the head with its sunk channel facing out and its spring finger (the thin strip with a gap beside it) to the rear. Put one screw through the round hole into the front hole in the head, and one through the curved slot into the hole behind it. Tighten each until the head touches, then back it off a quarter turn so the leg swings freely. Do the same on the other side with the other leg. The screws cut their own thread in the head.
+13. Swing both legs down until they click. Slide the stand onto the rail under the barrel from the muzzle end until it stops and clicks. To fold, push each leg back and up until its tip clicks into the fin under the barrel.
 
 ## Where the hardware goes
 
@@ -219,14 +252,30 @@ in the channel: 3.3 V, ground, and one signal from each sensor.
 - Whether the shroud is a snug fit in its socket and the muzzle on the shroud (0.25 mm clearance a side).
 - **The stand's fit on its rail.** There is 0.3 mm of room each side and
   underneath (`STAND_FIT`). Too loose and the gun rocks on it; too tight and
-  it will not slide. Print the stand first, with a short test piece of the
-  rail if you can, before committing to the 167 mm shroud.
-- **The stand's click.** The ridge on the spring leaf reaches 0.65 mm into
-  the groove (`CATCH_BITE`) and the leaf is 1.1 mm thick (`LEAF_T`). If it
-  falls off when the gun is carried, raise the bite to 0.8; if it is hard to
-  pull off, thin the leaf to 0.9. PETG is kinder to the leaf than PLA.
-- Whether the gun stands steady. The feet are hard plastic: stick-on felt or
-  rubber dots stop it sliding on a smooth table.
+  it will not slide. Print the stand's head first, with a short test piece
+  of the rail if you can, before committing to the 167 mm shroud.
+- **The click onto the rail.** The ridge on the spring leaf reaches 0.65 mm
+  into the groove (`CATCH_BITE`) and the leaf is 1.1 mm thick (`LEAF_T`). If
+  the stand pulls off too easily raise the bite to 0.8; if it is hard to
+  pull off, thin the leaf to 0.9.
+- **The click as a leg opens.** The tooth reaches 0.8 mm into the screw's
+  path (`CLICK`), and the finger that carries it is 1.6 mm thick and 10 mm
+  long (`FINGER_T`, `FINGER_LEN`). Too stiff: lengthen the finger to 12 or
+  lower the click to 0.6. Too weak (the legs fold when you set the gun
+  down): raise the click to 1.0. In PLA the finger may crack in time; PETG
+  is the safer choice for the legs.
+- **The click as a leg folds.** The ridge on each fin reaches 0.8 mm past
+  the leg's face (`KEEP_BITE`), with 0.35 mm of room beside the leg
+  (`KEEP_GAP`). If a leg drops when you run, raise the bite to 1.1.
+- **The leg screws.** A leg turning on a screw can slowly turn the screw. If
+  one works loose, put a drop of thread-locking glue on it. Do not clamp
+  the legs tight: they should swing freely and be held only by the clicks.
+- **The corner by the muzzle.** As a leg folds, its top back corner passes
+  0.8 mm behind the muzzle cap. If it rubs, the cap is sitting too far back
+  on the shroud, or lower `FINGER_TOP`.
+- Whether the gun stands steady. Each foot is 9 x 7 mm of hard plastic: a
+  small stick-on felt or rubber dot stops it sliding on a smooth table and
+  makes it less likely to fold if the gun is pushed along.
 - Whether the board, its plug and the cable fit the bay. A 23 mm board and a
   plug take about 45 mm of its 86 mm. A short, thin cable or a right-angle plug makes it easier.
 - Whether the top jaw slides freely in its guides (0.25 mm clearance a side) without rocking.
