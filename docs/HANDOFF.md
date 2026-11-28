@@ -5,15 +5,16 @@ newest first.
 
 # Version 2: Bluetooth blaster, scanned maps, camera positioning
 
-Written at the end of the session that built it. **It is the local branch
-`fortirl-v2`, on top of `main`. Nothing was pushed**, on the owner's
-instruction; it was handed over as a git bundle. `docs/SETUP.md` says how to
-put it in a repository and how to run every part for real.
+Written at the end of the session that built it. It was built as the local
+branch `fortirl-v2` and never pushed to the repository it started in, on the
+owner's instruction; it was handed over as a git bundle to be moved into a
+new repository. `docs/SETUP.md` says how to run every part for real.
 
 ## What exists
 
 ```
-hardware/blaster/     the printable blaster (CadQuery source, 12 STLs, wiring, parts list)
+hardware/blaster/     the printable blaster, version 0.6 (CadQuery source, 15 STLs, pictures, wiring, parts list).
+                      Includes a folding stand: two legs on a head that slides onto a rail under the barrel
 firmware/gun/         ESP32 firmware: two switches -> Bluetooth Low Energy. Logic in include/gun_core.h
 mobile/src/gun/       the app's side of the blaster: packets, pairing, reconnecting
 mobile/src/scan/      filming a building in clips with a motion log; resumable upload
@@ -41,7 +42,13 @@ cd pipeline && .venv/bin/python -m tools.app_fixture          # prepares the app
 cd mobile && npm run typecheck && npm run test:logic
 cd mobile && npx expo export --platform web --output-dir dist && npx playwright test -c e2e/playwright.config.ts --trace off
 E2E_SYSTEM=1 npx playwright test -c e2e/playwright.config.ts --trace off system.spec.ts     # the whole loop; about ten minutes
+cd hardware/blaster && python blaster.py && NODE_PATH=../../mobile/node_modules node render.cjs   # needs cadquery and trimesh
 ```
+
+The last line rebuilds the blaster: the print files, `report.json` and the
+pictures. In `report.json` every check whose name says "hit" should be 0,
+except `stand_sliding_off_legs_folded_hits_muzzle_mm3`, which is meant not
+to be: a folded stand cannot slide off the rail.
 
 The two tests worth reading before changing anything near them:
 
@@ -102,6 +109,13 @@ GPU were available. Everything was tested one layer in from each of those.
 - **Each real wall comes out as two lines**, one per face. Zombies and
   bullets treat both as walls, which is right; the plan looks double-lined.
 - **Low furniture is floor, tall furniture is wall.** See `pipeline/README.md`.
+- **The blaster has never been printed.** Its fits and spring clicks (the
+  trigger, the magazine, the stand's rail, the stand's legs) are checked
+  for collisions in the model and nothing more. `hardware/blaster/README.md`,
+  "Things to check on the first print", names the number to change for
+  each one.
+- `npm run test:logic` in `mobile/` clears `e2e/output/`, screenshots
+  included. Copy anything you want to keep first.
 - The old Wi-Fi blaster path (`/device`, UDP discovery, `pair_gun`) is gone
   from the server and the app. `git show 4b389e7` has it if it is ever wanted.
 
