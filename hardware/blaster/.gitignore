@@ -1,6 +1,5 @@
 venv/
 assembly/
-blaster.step
 pkg/
 *.zip
 build.log
