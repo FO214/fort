@@ -8,7 +8,7 @@ import { net } from '../net/client';
 import type { MapInfo } from '../net/types';
 import { isSim, simHandle, startSensors, type SensorEvent, type SimHandle, type Stop } from '../sensors';
 import { useStore } from '../store';
-import { fromLocal, norm360 } from './geo';
+import { bearingXY, fromLocal, norm360 } from './geo';
 import { OrientationTracker } from './orientation';
 import { PositionTracker } from './position';
 import { StepDetector } from './steps';
@@ -32,6 +32,8 @@ export interface Pose {
   /** Map heading the camera faces, or null before the compass reports. */
   heading: number | null;
   pitch: number;
+  /** Degrees the view is tilted sideways, positive with its right side raised. */
+  roll: number;
 }
 
 class Tracking {
@@ -69,8 +71,37 @@ class Tracking {
   setFrame(map: MapInfo): void {
     const t = clock();
     this.position.setFrame({ origin: map.origin, rotation_deg: map.rotation_deg, start: map.start }, t);
+    this.orientation.clearTrim();
     const f = this.lastFix;
     if (f && t - f.t < FRESH_FIX_S) this.position.onGps(f.lat, f.lon, f.acc, t);
+  }
+
+  /**
+   * Free play: start measuring from here, before there is a map. The
+   * newest fix becomes (0, 0), x east and y north; the walk is recorded in
+   * those metres and the server makes the map in them, so the mission's
+   * frame turns out the same one.
+   */
+  beginWalk(): [number, number] | null {
+    const f = this.lastFix;
+    if (!f) return null;
+    const t = clock();
+    this.position.setFrame({ origin: [f.lat, f.lon], rotation_deg: 0, start: [0, 0] }, t);
+    this.position.onGps(f.lat, f.lon, f.acc, t);
+    return [f.lat, f.lon];
+  }
+
+  /**
+   * The player marked on the map where they stand and, optionally, a spot
+   * the blaster is pointing at right now. Both are map metres. Corrects GPS
+   * and the compass from here on (see PositionTracker / OrientationTracker).
+   */
+  calibrate(at: [number, number], facing?: [number, number] | null): void {
+    this.position.calibrate(at[0], at[1], clock());
+    if (facing && Math.hypot(facing[0] - at[0], facing[1] - at[1]) >= 1) {
+      // Map heading to compass bearing: the map's +y points along `rotation`.
+      this.orientation.calibrate(bearingXY(at[0], at[1], facing[0], facing[1]) + this.position.rotation);
+    }
   }
 
   /** The gun just fired; do not mistake the jolt for a step. */
@@ -87,7 +118,7 @@ class Tracking {
     return {
       x: p.x, y: p.y, acc: p.acc, hasFix: p.hasFix,
       heading: o.heading == null ? null : norm360(o.heading - this.position.rotation),
-      pitch: o.pitch,
+      pitch: o.pitch, roll: o.roll,
     };
   }
 
@@ -116,8 +147,14 @@ class Tracking {
       case 'step':
         this.stepForward(t);
         return;
+      case 'up':
+        this.orientation.onUp(e.x, e.y, e.z, t);
+        return;
       case 'pitch':
         this.orientation.setPitch(e.deg);
+        return;
+      case 'roll':
+        this.orientation.setRoll(e.deg);
         return;
     }
   }

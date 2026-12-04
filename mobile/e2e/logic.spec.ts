@@ -3,13 +3,16 @@
  * step detection, and the projection/aiming maths.
  */
 import { test, expect } from '@playwright/test';
-import { fromLocal, toLocal, angleDiffDeg } from '../src/game/geo';
-import { OrientationTracker, pitchFromAttitude } from '../src/game/orientation';
+import { fromLocal, toLocal, angleDiffDeg, deg } from '../src/game/geo';
+import { OrientationTracker, pitchFromAttitude, rollFromUp, upFromAttitude } from '../src/game/orientation';
 import { PositionTracker, STEP_M } from '../src/game/position';
 import { StepDetector } from '../src/game/steps';
 import { PENDING_SHOT_S, expire, settle, shownAmmo, willFire } from '../src/game/ammo';
 import { EARSHOT_M, FULL_AT_M, HordeEar, RATE_MAX, RATE_MIN, hordeVoice, nearestDistance } from '../src/game/horde';
-import { DEATH_FX_S, ZombieBuffer, pickTargets, project, underCrosshair, type Camera } from '../src/game/zombies';
+import { lensMm, screenHfov, sensorHfov } from '../src/game/camera';
+import { WalkRecorder, walkLength } from '../src/game/walk';
+import { fitFull, mapExtent } from '../src/ui/mapFrame';
+import { DEATH_FX_S, EYE_M, ZOMBIE_HEIGHT_M, ZombieBuffer, pickTargets, project, underCrosshair, wallBetween, type Camera, type Wall } from '../src/game/zombies';
 import { Z_ATTACK, Z_CHASE } from '../src/net/types';
 import { FIGURE_ASPECT, ZOMBIE_KINDS, cellPlace, facing, frameAt, spriteBox, turnOf } from '../src/ui/spriteBox';
 import { ZOMBIE_ANGLES, ZOMBIE_SHEETS } from '../src/ui/zombieSheets';
@@ -182,6 +185,40 @@ test.describe('orientation', () => {
     expect(pitchFromAttitude(0, rad(75))).toBeCloseTo(-15, 5);
   });
 
+  test('roll: level in landscape either way round, positive with the right side raised', () => {
+    // Top edge to the player's left: the phone's +x axis points up.
+    expect(rollFromUp(1, 0)).toBeCloseTo(0, 5);
+    expect(rollFromUp(-1, 0)).toBeCloseTo(0, 5);                     // the other way round
+    // Raise the right-hand side 10°. Screen-right is -y one way round, +y the other.
+    expect(rollFromUp(Math.cos(rad(10)), -Math.sin(rad(10)))).toBeCloseTo(10, 5);
+    expect(rollFromUp(-Math.cos(rad(10)), Math.sin(rad(10)))).toBeCloseTo(10, 5);
+    expect(rollFromUp(Math.cos(rad(10)), Math.sin(rad(10)))).toBeCloseTo(-10, 5);
+    expect(rollFromUp(0, 1)).toBeNull();                              // portrait
+    expect(rollFromUp(0, 0)).toBeNull();
+    expect(rollFromUp(0.01, 0, 1)).toBeNull();                        // lying flat: no idea
+  });
+
+  test('roll from the web attitude agrees with the pitch from it', () => {
+    // Level landscape, as in the pitch test: gamma ±90°, beta 0.
+    const a = upFromAttitude(0, rad(-90)), b = upFromAttitude(0, rad(90));
+    expect(rollFromUp(a.x, a.y, a.z)).toBeCloseTo(0, 5);
+    expect(rollFromUp(b.x, b.y, b.z)).toBeCloseTo(0, 5);
+    expect(a.x).toBeGreaterThan(0.99);                                // +x up
+    // Tilting up does not read as roll.
+    const up = upFromAttitude(0, rad(-110));
+    expect(rollFromUp(up.x, up.y, up.z)).toBeCloseTo(0, 5);
+  });
+
+  test('roll is smoothed, capped, and drops to level when it cannot be told', () => {
+    const o = new OrientationTracker();
+    for (let t = 0; t < 2; t += 0.02) o.onUp(Math.cos(rad(8)), -Math.sin(rad(8)), 0, t);
+    expect(o.get().roll).toBeCloseTo(8, 1);
+    for (let t = 2; t < 4; t += 0.02) o.onUp(Math.cos(rad(60)), -Math.sin(rad(60)), 0, t);
+    expect(o.get().roll).toBeCloseTo(35, 1);
+    for (let t = 4; t < 6; t += 0.02) o.onUp(0.01, 0, 1, t);
+    expect(o.get().roll).toBeCloseTo(0, 1);
+  });
+
   test('compass alone drives the heading when there is no motion sensor', () => {
     const o = new OrientationTracker();
     expect(o.get().heading).toBeNull();
@@ -297,7 +334,24 @@ test.describe('zombies', () => {
   test('tilting the gun up slides the world down the screen', () => {
     const level = project(0, 10, cam())!, up = project(0, 10, cam({ pitch: 10 }))!;
     expect(up.bottom).toBeGreaterThan(level.bottom + 50);
-    expect(up.bottom - up.top).toBeCloseTo(level.bottom - level.top, 5);
+    expect(Math.abs((up.bottom - up.top) / (level.bottom - level.top) - 1)).toBeLessThan(0.05);   // barely changes size
+  });
+
+  test('the feet are on the floor however far the gun is tilted', () => {
+    // Pointing the gun at the floor `d` metres ahead puts that spot in the
+    // middle of the screen, so a zombie standing there has its feet there too.
+    for (const d of [1.5, 3, 6, 12, 30]) {
+      const atFeet = deg(Math.atan(-EYE_M / d));
+      const p = project(0, d, cam({ pitch: atFeet }))!;
+      expect(p.bottom, `${d} m`).toBeCloseTo(195, 3);
+      expect(p.sx).toBeCloseTo(422, 5);
+    }
+    // ...and the head, aimed up at it.
+    const head = project(0, 4, cam({ pitch: deg(Math.atan((ZOMBIE_HEIGHT_M - EYE_M) / 4)) }))!;
+    expect(head.top).toBeCloseTo(195, 3);
+    // Aiming well down at a near one, it still stands on the floor rather than above it.
+    const down = project(0, 2.5, cam({ pitch: -40 }))!;
+    expect(down.bottom).toBeGreaterThan(down.top);
   });
 
   test('the sprite box puts the head and feet exactly where the projection says', () => {
@@ -456,6 +510,89 @@ function over(rgba: string, base: string): string {
   const mix = (top: number, under: number) => Math.round(top * a + under * (1 - a));
   return '#' + [mix(r, (n >> 16) & 255), mix(g, (n >> 8) & 255), mix(b, n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
+
+test.describe('calibration', () => {
+  test('marking your spot moves you there and takes GPS\'s error off later fixes', () => {
+    const p = new PositionTracker();
+    p.setFrame(FRAME, 0);
+    // Indoors GPS puts the player 10 m east of where they really are, and keeps doing so.
+    p.onGps(...fix(10, 0), 5, 1);
+    p.calibrate(0, 0, 2);
+    let e = p.view(2);
+    expect([e.x, e.y]).toEqual([0, 0]);
+    expect(e.acc).toBeCloseTo(1.5, 5);
+    for (let t = 3; t <= 30; t++) p.onGps(...fix(10, 0), 5, t);
+    e = p.estimate(30);
+    // Without the correction it would have slid most of the way to 10 m. With it, only what has faded
+    // in 28 s comes back: the correction is still ~89% of 10 m, so the fixes now say ~1.1 m.
+    expect(Math.hypot(e.x, e.y)).toBeLessThan(1.2);
+    // The correction fades with time and with distance from where it was measured.
+    expect(p.correction(0, 0, 3)[0]).toBeCloseTo(-10 * Math.exp(-1 / 240), 3);
+    expect(p.correction(10, 0, 3)[0]).toBeCloseTo(-10 * Math.exp(-1 / 240) * Math.exp(-0.25), 3);
+    expect(Math.abs(p.correction(10, 0, 2 + 20 * 60)[0])).toBeLessThan(0.1);
+    expect(Math.abs(p.correction(200, 0, 3)[0])).toBeLessThan(0.1);
+  });
+
+  test('without a recent GPS fix, marking your spot only moves you', () => {
+    const p = new PositionTracker();
+    p.setFrame(FRAME, 0);
+    p.onGps(...fix(10, 0), 5, 1);
+    p.calibrate(0, 0, 60);                                     // that fix is a minute old
+    expect(p.correction(10, 0, 61)).toEqual([0, 0]);
+    expect(p.estimate(60).hasFix).toBe(true);
+  });
+
+  test('a new mission forgets the correction', () => {
+    const p = new PositionTracker();
+    p.setFrame(FRAME, 0);
+    p.onGps(...fix(10, 0), 5, 1);
+    p.calibrate(0, 0, 2);
+    p.setFrame(FRAME, 3);
+    expect(p.correction(10, 0, 3)).toEqual([0, 0]);
+  });
+
+  test('saying which way you face corrects the compass from then on', () => {
+    const o = new OrientationTracker();
+    o.onCompass(100, 0);                                      // the building's steel bends it 20° off
+    o.calibrate(80);
+    expect(o.get().heading).toBe(80);
+    expect(o.compassTrim).toBe(-20);
+    o.onCompass(100, 5);
+    expect(o.get().heading).toBeCloseTo(80, 5);
+    o.onCompass(190, 10);                                     // turned 90° to the right
+    expect(o.get().heading).toBeCloseTo(170, 5);
+    o.clearTrim();
+    o.onCompass(190, 15);
+    expect(o.get().heading).toBeCloseTo(190, 5);
+  });
+
+  test('a tap on the full map lands on the spot drawn there', () => {
+    const map = { outline: [[-10, -5], [30, -5], [30, 15], [-10, 15]] as [number, number][], walls: [], paths: [],
+      helicopter: { x: 0, y: 0, radius_m: 6, qr: '' }, start: [0, 0] as [number, number] };
+    const fit = fitFull(mapExtent(map), 600, 300);
+    for (const [x, y] of [[0, 0], [30, 15], [-10, -5], [12.5, 3.25]] as [number, number][]) {
+      const [px, py] = fit.to(x, y);
+      const [bx, by] = fit.from(px, py);
+      expect(bx).toBeCloseTo(x, 9); expect(by).toBeCloseTo(y, 9);
+    }
+    const [nx, ny] = fit.to(0, 15), [sx2, sy2] = fit.to(0, -5);
+    expect(nx).toBeCloseTo(sx2, 9); expect(ny).toBeLessThan(sy2);            // north is up
+  });
+});
+
+test.describe('walls', () => {
+  const wall: Wall[] = [[-5, 5, 5, 5]];
+  test('a wall between hides a zombie from sight and from the gun', () => {
+    expect(wallBetween(0, 0, 0, 10, wall)).toBe(true);
+    expect(wallBetween(0, 0, 0, 4, wall)).toBe(false);          // this side of it
+    expect(wallBetween(0, 0, 12, 10, wall)).toBe(false);        // passes beyond its end
+    expect(wallBetween(0, 0, 0, 10, [])).toBe(false);
+    const zs = [{ id: 1, x: 0, y: 10 }, { id: 2, x: 0, y: 4 }];
+    const aim = { x: 0, y: 0, heading: 0, pitch: 0 }, gun = { spread_deg: 2, range_m: 35 };
+    expect(pickTargets(zs, aim, gun, wall)).toEqual([2]);
+    expect(pickTargets([zs[0]], aim, gun, wall)).toEqual([]);
+  });
+});
 
 test.describe('contrast', () => {
   const AA = 4.5, LARGE = 3;
@@ -742,5 +879,61 @@ test.describe('the ammo readout runs ahead of the server', () => {
     expect(willFire({ ...ok, reloading: true })).toBe(false);
     expect(willFire({ ...ok, sinceLastShotS: 0.2 })).toBe(false);          // faster than the weapon fires
     expect(willFire({ ...ok, sinceLastShotS: 0.35 })).toBe(true);          // the server allows 15% early
+  });
+});
+
+test.describe('camera field of view', () => {
+  test('equivalent focal lengths give the fields of view the makers quote', () => {
+    expect(sensorHfov(26)).toBeCloseTo(67.3, 1);                      // iPhone main camera
+    expect(sensorHfov(24)).toBeCloseTo(71.6, 1);                      // 14 Pro onwards
+    expect(sensorHfov(28)).toBeCloseTo(63.4, 1);                      // SE, 8
+  });
+
+  test('the lens is looked up from the phone model', () => {
+    expect(lensMm('iPhone 15 Pro Max', 'ios')).toBe(24);
+    expect(lensMm('iPhone 15', 'ios')).toBe(26);
+    expect(lensMm('iPhone SE', 'ios')).toBe(28);
+    expect(lensMm('iPhone XS', 'ios')).toBe(26);
+    expect(lensMm('iPhone X', 'ios')).toBe(28);
+    expect(lensMm('Pixel 8', 'android')).toBe(25);
+    expect(lensMm('SM-S921B', 'android')).toBe(24);
+    expect(lensMm('Mystery Phone', 'android')).toBe(25);
+    expect(lensMm(null, 'web')).toBe(26);
+  });
+
+  test('a long screen shows the whole width; a squarer one crops the sides; zoom narrows it', () => {
+    expect(screenHfov(67, 844, 390)).toBeCloseTo(67, 5);              // 19.5:9 phone
+    expect(screenHfov(67, 390, 844)).toBeCloseTo(67, 5);              // either way round
+    // A 1.25:1 tablet shows 1.25 / 1.333 of the image's width.
+    expect(Math.tan(rad(screenHfov(67, 1000, 800) / 2))).toBeCloseTo(Math.tan(rad(33.5)) * (1.25 / (4 / 3)), 5);
+    expect(Math.tan(rad(screenHfov(67, 844, 390, 4 / 3, 2) / 2))).toBeCloseTo(Math.tan(rad(33.5)) / 2, 5);
+  });
+});
+
+test.describe('walking the area', () => {
+  test('points are kept a stride apart, and standing still adds nothing', () => {
+    const r = new WalkRecorder();
+    for (let i = 0; i < 20; i++) r.add(0, 0);
+    r.add(0.3, 0);
+    expect(r.result().paths).toEqual([]);                            // one point is not a line
+    for (let x = 1; x <= 10; x++) r.add(x, 0);
+    expect(r.result().paths[0].length).toBe(11);
+    expect(r.length).toBeCloseTo(10, 5);
+  });
+
+  test('a GPS jump starts a new stretch instead of a corridor through the wall', () => {
+    const r = new WalkRecorder();
+    for (let x = 0; x <= 10; x++) r.add(x, 0);
+    for (let x = 0; x <= 10; x++) r.add(x, 40);                       // 40 m away in one sample
+    expect(r.result().paths.length).toBe(2);
+    expect(r.length).toBeCloseTo(20, 5);                             // the jump is not walking
+    expect(r.enough).toBe(true);
+  });
+
+  test('the helicopter mark and the length of a sent walk', () => {
+    const r = new WalkRecorder();
+    r.markHelicopter(3.14159, 2.71828);
+    expect(r.result().helicopter).toEqual([3.14, 2.72]);
+    expect(walkLength([[[0, 0], [3, 4]], [[10, 10], [10, 12]]])).toBeCloseTo(7, 5);
   });
 });
